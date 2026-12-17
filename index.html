@@ -914,6 +914,8 @@ function loadState() {
  if (saved) {
  try {
  state = JSON.parse(saved);
+ if (!state || typeof state !== 'object') throw new Error('Invalid state');
+ if (!Array.isArray(state.drugs)) state.drugs = JSON.parse(JSON.stringify(INITIAL_DB.drugs));
  state.discounts = { ...defaultDiscounts(), ...(state.discounts || {}) };
  state.emailConfig = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
  if (!Array.isArray(state.dailySnapshots)) state.dailySnapshots = [];
@@ -925,7 +927,7 @@ function loadState() {
  } else {
  initFreshState();
  }
- captureDailySnapshot(false, true);
+ try { captureDailySnapshot(false, true); } catch (e) {}
  updateHeaderAndStats();
 }
 
@@ -3094,14 +3096,21 @@ function requireUnlock() {
  return false;
 }
 
-loadState();
-updateLockUI();
-updateSortButtons();
-const initFbCfg = getSavedFbConfig();
-if (initFbCfg && initFbCfg.url) {
+try {
+ loadState();
+ updateLockUI();
+ updateSortButtons();
+ const initFbCfg = getSavedFbConfig();
+ if (initFbCfg && initFbCfg.url) {
  connectFirebase(initFbCfg.url, initFbCfg.path, false);
+ }
+ checkAutoDailyMail();
+} catch (initErr) {
+ console.error('Init error:', initErr);
+ if (typeof showToast === 'function') {
+ showToast('⚠️ 初始化提醒：' + (initErr && initErr.message ? initErr.message : initErr));
+ }
 }
-checkAutoDailyMail();
 </script>
 </body>
 </html>
