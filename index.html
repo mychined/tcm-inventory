@@ -866,17 +866,6 @@
  <input id="de-aliases" type="text" placeholder="如 雞內金、紅棗" style="font-size:13px;" />
  </div>
 
- <!-- Quick Stock Deduction (OUT) inside modal -->
- <div style="background:#fef2f2; border:1.5px solid #fecaca; border-radius:10px; padding:10px; margin-bottom:10px;">
- <div style="font-size:12px; font-weight:800; color:#991b1b; margin-bottom:6px;">➖ 快速扣除領藥（直接扣庫存並留紀錄）</div>
- <div style="display:grid; grid-template-columns:1fr 84px auto; gap:6px; align-items:center;">
- <select id="de-out-brand" style="padding:7px 8px; font-size:13px;"></select>
- <input id="de-out-qty" type="number" min="1" value="1" style="padding:7px 6px; font-size:14px; font-weight:700; text-align:center;" />
- <button type="button" class="btn btn-danger btn-sm" style="padding:8px 10px;" onclick="deductFromDrugEditModal()">➖ 確認扣除</button>
- </div>
- <div style="font-size:11px; color:#7f1d1d; margin-top:4px;">扣除後會自動扣減總庫存與批號明細（優先扣所選廠牌最早效期），並寫入「扣除領藥」異動紀錄與更改人身分。</div>
- </div>
-
  <!-- Batches / Per-brand breakdown -->
  <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1810,6 +1799,7 @@ function deductSingleBatchRow(btn) {
  }
  populateDeOutBrandSelect(drug, brandName);
  renderInventory();
+ renderPeriodReport();
  showToast(`➖ 已扣 1 罐：${drug.name}（${brandName} · 效期 ${expVal}），剩餘 ${drug.stock} 罐（操作人：${actorName}）`);
 }
 
@@ -2794,26 +2784,33 @@ function renderPeriodReport() {
  });
  const orderedList = Object.values(orderedMap).sort((a, b) => b.qty - a.qty);
 
- // 2. 用完的藥（期間內有領藥扣除 OUT 且目前庫存為 0，或期間內扣除的藥品）
+ // 2. 期間扣除／領藥紀錄（OUT）與用完的藥（現況 0 罐）
  const usedOutMap = {};
  let totalUsedBottles = 0;
- inRangeTxs.filter(t => t.type === 'OUT').forEach(t => {
- const key = t.drugName;
+ const outTxList = inRangeTxs.filter(t => t.type === 'OUT');
+ outTxList.forEach(t => {
+ const key = `${t.drugName}__${t.brand || '未指定'}`;
  if (!usedOutMap[key]) {
  const curDrug = state.drugs.find(d => d.name === t.drugName);
  usedOutMap[key] = {
  drugName: t.drugName,
+ brand: t.brand || '未指定',
  usedQty: 0,
+ count: 0,
  currentStock: curDrug ? curDrug.stock : (t.remainingStock ?? 0),
- location: curDrug ? (curDrug.location || '') : (t.location || '')
+ location: curDrug ? (curDrug.location || '') : (t.location || ''),
+ lastDate: parseTxIsoDate(t)
  };
  }
  const q = parseInt(t.qty) || 0;
  usedOutMap[key].usedQty += q;
+ usedOutMap[key].count += 1;
  totalUsedBottles += q;
+ const d = parseTxIsoDate(t);
+ if (d > usedOutMap[key].lastDate) usedOutMap[key].lastDate = d;
  });
 
- // 真正「用完（目前庫存 = 0）」的藥品：包含區間內有領藥且歸零，或區間內曾進貨但目前庫存已為 0
+ const usedDetailList = Object.values(usedOutMap).sort((a, b) => b.usedQty - a.usedQty);
  const depletedList = Object.values(usedOutMap)
  .filter(item => item.currentStock === 0)
  .sort((a, b) => b.usedQty - a.usedQty);
@@ -2823,24 +2820,34 @@ function renderPeriodReport() {
  : '<div style="color:var(--muted);">此期間尚無進貨（叫藥入庫）紀錄</div>';
 
  const depletedHtml = depletedList.length
- ? depletedList.map(u => `<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; display:flex; justify-content:space-between;"><span><strong>${u.drugName}</strong> ${u.location ? `<span class="pill pill-loc">${u.location}</span>` : ''}</span><span style="color:var(--danger); font-weight:700;">已用完（期內領出 ${u.usedQty} 罐）</span></div>`).join('')
- : '<div style="color:var(--muted);">此期間無新用完歸零的藥品（期內累計領藥扣除：' + totalUsedBottles + ' 罐）</div>';
+ ? depletedList.map(u => `<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; display:flex; justify-content:space-between;"><span><strong>${u.drugName}</strong> <span style="color:var(--muted);">(${u.brand})</span> ${u.location ? `<span class="pill pill-loc">${u.location}</span>` : ''}</span><span style="color:var(--danger); font-weight:700;">已用完（期內扣除 ${u.usedQty} 罐）</span></div>`).join('')
+ : '<div style="color:var(--muted);">此期間無新用完歸零的藥品</div>';
+
+ const usedHtml = usedDetailList.length
+ ? usedDetailList.map(u => `<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; display:flex; justify-content:space-between; gap:6px;"><span><strong>${u.drugName}</strong> <span style="color:var(--muted);">(${u.brand} · ${u.count}次 · 最近 ${u.lastDate})</span></span><span style="color:#b91c1c; font-weight:700;">-${u.usedQty} 罐（現存 ${u.currentStock}）</span></div>`).join('')
+ : '<div style="color:var(--muted);">此期間尚無扣除領藥紀錄</div>';
 
  box.innerHTML = `
- <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
- <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:8px;">
- <div style="font-size:11px; color:#065f46; font-weight:700;">📦 區間叫的藥（入庫）</div>
- <div style="font-size:16px; font-weight:800; color:#047857; margin-top:2px;">${orderedList.length} 品項 / ${totalOrderedBottles} 罐</div>
+ <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:8px;">
+ <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:7px;">
+ <div style="font-size:11px; color:#065f46; font-weight:700;">📦 區間叫的藥</div>
+ <div style="font-size:14px; font-weight:800; color:#047857; margin-top:2px;">${orderedList.length} 項 / +${totalOrderedBottles} 罐</div>
  </div>
- <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:8px;">
- <div style="font-size:11px; color:#991b1b; font-weight:700;">🪫 區間用完的藥（現況 0 罐）</div>
- <div style="font-size:16px; font-weight:800; color:#dc2626; margin-top:2px;">${depletedList.length} 品項（領出 ${totalUsedBottles} 罐）</div>
+ <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:7px;">
+ <div style="font-size:11px; color:#9a3412; font-weight:700;">➖ 區間扣除領藥</div>
+ <div style="font-size:14px; font-weight:800; color:#c2410c; margin-top:2px;">${usedDetailList.length} 項 / -${totalUsedBottles} 罐</div>
+ </div>
+ <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:7px;">
+ <div style="font-size:11px; color:#991b1b; font-weight:700;">🪫 現況已用完(0罐)</div>
+ <div style="font-size:14px; font-weight:800; color:#dc2626; margin-top:2px;">${depletedList.length} 項</div>
  </div>
  </div>
- <div style="font-weight:700; color:#065f46; margin:6px 0 3px;">【叫的藥明細】</div>
- <div style="max-height:140px; overflow-y:auto; margin-bottom:8px;">${orderedHtml}</div>
+ <div style="font-weight:700; color:#065f46; margin:6px 0 3px;">【叫的藥明細（入庫）】</div>
+ <div style="max-height:110px; overflow-y:auto; margin-bottom:8px;">${orderedHtml}</div>
+ <div style="font-weight:700; color:#c2410c; margin:6px 0 3px;">【期間扣除領藥明細（含扣 1 罐）】</div>
+ <div style="max-height:125px; overflow-y:auto; margin-bottom:8px;">${usedHtml}</div>
  <div style="font-weight:700; color:#991b1b; margin:6px 0 3px;">【用完的藥明細（目前庫存 0 罐）】</div>
- <div style="max-height:140px; overflow-y:auto;">${depletedHtml}</div>
+ <div style="max-height:100px; overflow-y:auto;">${depletedHtml}</div>
  `;
 }
 
