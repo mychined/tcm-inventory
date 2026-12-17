@@ -277,7 +277,7 @@
 <div id="toast" class="toast"></div>
 
 <!-- TAB 1: SCANNER -->
-<div id="tab-scan" class="tab-page active container">
+<div id="tab-scan" class="tab-page container">
  <div class="mode-switch">
  <button id="btnModeIn" class="mode-btn active-in" onclick="setMode('IN')">➕ 進貨入庫</button>
  <button id="btnModeOut" class="mode-btn" onclick="setMode('OUT')">➖ 扣除領藥</button>
@@ -861,7 +861,7 @@
 
 <!-- BOTTOM NAV -->
 <nav class="nav-bar">
- <button class="nav-item active" id="nav-scan" onclick="switchTab('scan', this)"><span class="nav-icon">📷</span>掃描作業</button>
+ <button class="nav-item" id="nav-scan" onclick="switchTab('scan', this)"><span class="nav-icon">📷</span>掃描作業</button>
  <button class="nav-item" id="nav-inv" onclick="switchTab('inv', this)"><span class="nav-icon">📦</span>庫存查詢</button>
  <button class="nav-item" id="nav-log" onclick="switchTab('log', this)"><span class="nav-icon">📋</span>紀錄與匯出</button>
 </nav>
@@ -1045,13 +1045,20 @@ function setMode(mode) {
  }
 }
 
+const ACTIVE_TAB_KEY = 'tcm_active_tab_v5';
+
 function switchTab(tab, el) {
+ const validTabs = ['scan', 'inv', 'log'];
+ const targetTab = validTabs.includes(tab) ? tab : 'scan';
+ try { localStorage.setItem(ACTIVE_TAB_KEY, targetTab); } catch (e) {}
  document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
- document.getElementById('tab-' + tab).classList.add('active');
+ const pageEl = document.getElementById('tab-' + targetTab);
+ if (pageEl) pageEl.classList.add('active');
  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
- if (el) el.classList.add('active');
- if (tab === 'inv') renderInventory();
- if (tab === 'log') renderLogs();
+ const navEl = el || document.getElementById('nav-' + targetTab);
+ if (navEl) navEl.classList.add('active');
+ if (targetTab === 'inv') renderInventory();
+ if (targetTab === 'log') renderLogs();
 }
 
 // --- CAMERA QR/BARCODE SCANNER ---
@@ -3440,6 +3447,9 @@ try {
  loadState();
  updateLockUI();
  updateSortButtons();
+ let savedTab = 'scan';
+ try { savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan'; } catch (e) {}
+ switchTab(savedTab);
  const initFbCfg = getSavedFbConfig();
  if (initFbCfg && initFbCfg.url) {
  connectFirebase(initFbCfg.url, initFbCfg.path, false);
