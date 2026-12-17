@@ -425,6 +425,11 @@
  <div id="periodReportSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px;">
  請選擇起訖日期以檢視區間叫貨與用藥／用罄明細。
  </div>
+ <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px;">
+ <button type="button" class="btn btn-sm" style="background:#059669;" onclick="exportPeriodOrderedCSV()">📥 匯出叫的藥</button>
+ <button type="button" class="btn btn-danger btn-sm" onclick="exportPeriodDepletedCSV()">📥 匯出用完的藥</button>
+ <button type="button" class="btn btn-outline btn-sm" onclick="exportPeriodBothCSV()">📥 匯出合併 CSV</button>
+ </div>
  </div>
 
  <!-- 2. 近 30 天每日庫存快照回溯 -->
@@ -2338,6 +2343,112 @@ function renderPeriodReport() {
  <div style="font-weight:700; color:#991b1b; margin:6px 0 3px;">【用完的藥明細（目前庫存 0 罐）】</div>
  <div style="max-height:140px; overflow-y:auto;">${depletedHtml}</div>
  `;
+}
+
+function getPeriodReportData() {
+ initPeriodInputsIfEmpty();
+ let startD = document.getElementById('rangeStartDate').value;
+ let endD = document.getElementById('rangeEndDate').value;
+ if (startD && endD && startD > endD) {
+ const tmp = startD; startD = endD; endD = tmp;
+ }
+ const inRangeTxs = (state.transactions || []).filter(t => {
+ const td = parseTxIsoDate(t);
+ if (startD && td < startD) return false;
+ if (endD && td > endD) return false;
+ return true;
+ });
+
+ const orderedMap = {};
+ inRangeTxs.filter(t => t.type === 'IN').forEach(t => {
+ const key = `${t.drugName}__${t.brand || '未指定'}`;
+ if (!orderedMap[key]) {
+ const curDrug = state.drugs.find(d => d.name === t.drugName);
+ orderedMap[key] = {
+ drugName: t.drugName,
+ brand: t.brand || '未指定',
+ location: curDrug ? (curDrug.location || '') : (t.location || ''),
+ qty: 0,
+ count: 0,
+ currentStock: curDrug ? curDrug.stock : (t.remainingStock ?? 0),
+ lastDate: parseTxIsoDate(t)
+ };
+ }
+ const q = parseInt(t.qty) || 0;
+ orderedMap[key].qty += q;
+ orderedMap[key].count += 1;
+ const d = parseTxIsoDate(t);
+ if (d > orderedMap[key].lastDate) orderedMap[key].lastDate = d;
+ });
+ const orderedList = Object.values(orderedMap).sort((a, b) => b.qty - a.qty);
+
+ const usedOutMap = {};
+ inRangeTxs.filter(t => t.type === 'OUT').forEach(t => {
+ const key = t.drugName;
+ if (!usedOutMap[key]) {
+ const curDrug = state.drugs.find(d => d.name === t.drugName);
+ usedOutMap[key] = {
+ drugName: t.drugName,
+ location: curDrug ? (curDrug.location || '') : (t.location || ''),
+ usedQty: 0,
+ currentStock: curDrug ? curDrug.stock : (t.remainingStock ?? 0),
+ safetyStock: curDrug ? (curDrug.safetyStock ?? 0) : 0,
+ lastDate: parseTxIsoDate(t)
+ };
+ }
+ const q = parseInt(t.qty) || 0;
+ usedOutMap[key].usedQty += q;
+ const d = parseTxIsoDate(t);
+ if (d > usedOutMap[key].lastDate) usedOutMap[key].lastDate = d;
+ });
+ const depletedList = Object.values(usedOutMap)
+ .filter(item => item.currentStock === 0)
+ .sort((a, b) => b.usedQty - a.usedQty);
+
+ return { startD, endD, orderedList, depletedList };
+}
+
+function csvCell(v) {
+ return `"${String(v ?? '').replace(/"/g, '""')}"`;
+}
+
+function exportPeriodOrderedCSV() {
+ const { startD, endD, orderedList } = getPeriodReportData();
+ if (!orderedList.length) { showToast('此期間沒有進貨（叫的藥）紀錄可匯出'); return; }
+ let csv = '\uFEFF統計起日,統計迄日,藥品名,廠牌,儲位,區間入庫罐數,入庫筆數,目前庫存,最近入庫日期\n';
+ orderedList.forEach(o => {
+ csv += [startD, endD, o.drugName, o.brand, o.location, o.qty, o.count, o.currentStock, o.lastDate].map(csvCell).join(',') + '\n';
+ });
+ const tag = `${(startD || '').replace(/-/g,'')}_${(endD || '').replace(/-/g,'')}`;
+ downloadFile(csv, `叫的藥清單_${tag}.csv`, 'text/csv;charset=utf-8;');
+ showToast(`📥 已匯出叫的藥 CSV（共 ${orderedList.length} 項）`);
+}
+
+function exportPeriodDepletedCSV() {
+ const { startD, endD, depletedList } = getPeriodReportData();
+ if (!depletedList.length) { showToast('此期間沒有用完歸零的藥品可匯出'); return; }
+ let csv = '\uFEFF統計起日,統計迄日,藥品名,儲位,區間領出罐數,目前庫存,安全庫存,最近領藥日期\n';
+ depletedList.forEach(u => {
+ csv += [startD, endD, u.drugName, u.location, u.usedQty, u.currentStock, u.safetyStock, u.lastDate].map(csvCell).join(',') + '\n';
+ });
+ const tag = `${(startD || '').replace(/-/g,'')}_${(endD || '').replace(/-/g,'')}`;
+ downloadFile(csv, `用完的藥清單_${tag}.csv`, 'text/csv;charset=utf-8;');
+ showToast(`📥 已匯出用完的藥 CSV（共 ${depletedList.length} 項）`);
+}
+
+function exportPeriodBothCSV() {
+ const { startD, endD, orderedList, depletedList } = getPeriodReportData();
+ if (!orderedList.length && !depletedList.length) { showToast('此期間沒有叫的藥或用完的藥紀錄可匯出'); return; }
+ let csv = '\uFEFF類別,統計起日,統計迄日,藥品名,廠牌,儲位,區間異動罐數,目前庫存,安全庫存,最近異動日期\n';
+ orderedList.forEach(o => {
+ csv += ['叫的藥(入庫)', startD, endD, o.drugName, o.brand, o.location, o.qty, o.currentStock, '', o.lastDate].map(csvCell).join(',') + '\n';
+ });
+ depletedList.forEach(u => {
+ csv += ['用完的藥(現況0罐)', startD, endD, u.drugName, '', u.location, u.usedQty, u.currentStock, u.safetyStock, u.lastDate].map(csvCell).join(',') + '\n';
+ });
+ const tag = `${(startD || '').replace(/-/g,'')}_${(endD || '').replace(/-/g,'')}`;
+ downloadFile(csv, `叫的藥與用完的藥清單_${tag}.csv`, 'text/csv;charset=utf-8;');
+ showToast(`📥 已匯出合併 CSV（叫貨 ${orderedList.length} 項 / 用完 ${depletedList.length} 項）`);
 }
 
 function loadEmailSettingsUI() {
