@@ -6,7 +6,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
- <title>中藥庫存管理 PWA v5.5（完整分廠庫存＋掃碼查詢＋參數編輯）</title>
+ <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -402,6 +402,81 @@
  <button class="btn btn-danger btn-sm" style="margin-top:10px;" onclick="resetData()">🔄 重置為初始匯入資料</button>
  </div>
 
+ <!-- 1. 選擇期間查看「叫的藥」與「用完的藥」 -->
+ <div class="card">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+ <div style="font-weight:700;">📊 區間查詢：叫的藥 &amp; 用完的藥</div>
+ <div style="display:flex; gap:4px;">
+ <button type="button" class="btn btn-ghost btn-xs" onclick="setRangePreset(7)">近 7 天</button>
+ <button type="button" class="btn btn-ghost btn-xs" onclick="setRangePreset(30)">近 30 天</button>
+ <button type="button" class="btn btn-ghost btn-xs" onclick="setRangePreset(0)">本月</button>
+ </div>
+ </div>
+ <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+ <div>
+ <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:2px;">開始日期</label>
+ <input id="rangeStartDate" type="date" onchange="renderPeriodReport()" style="padding:7px 8px; font-size:13px;" />
+ </div>
+ <div>
+ <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:2px;">結束日期</label>
+ <input id="rangeEndDate" type="date" onchange="renderPeriodReport()" style="padding:7px 8px; font-size:13px;" />
+ </div>
+ </div>
+ <div id="periodReportSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px;">
+ 請選擇起訖日期以檢視區間叫貨與用藥／用罄明細。
+ </div>
+ </div>
+
+ <!-- 2. 近 30 天每日庫存快照回溯 -->
+ <div class="card">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
+ <div style="font-weight:700;">🗓️ 近 30 天每日庫存回溯</div>
+ <button type="button" class="btn btn-outline btn-xs" onclick="captureDailySnapshot(true)">📸 立即更新今日快照</button>
+ </div>
+ <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px;">
+ <select id="snapshotDateSelect" onchange="renderSnapshotDetail()" style="padding:7px 8px; font-size:13px; flex:1;">
+ <option value="">尚未建立每日快照</option>
+ </select>
+ </div>
+ <div id="snapshotDetailBox" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px; color:var(--muted);">
+ 系統會在每日首次開啟時自動留存當日庫存快照（最多保留 30 天），方便隨時回溯。
+ </div>
+ </div>
+
+ <!-- 3. 每日自動寄信庫存紀錄至 mychined@gmail.com -->
+ <div class="card">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
+ <div style="font-weight:700;">✉️ 每日庫存紀錄寄送</div>
+ <span id="autoMailStatusPill" class="pill pill-ok">每日自動檢查已啟用</span>
+ </div>
+ <div style="margin-bottom:8px;">
+ <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:2px;">收件信箱</label>
+ <input id="reportEmailInput" type="email" onchange="saveEmailSettings()" style="padding:7px 10px; font-size:13px;" />
+ </div>
+ <div style="display:flex; align-items:center; justify-content:space-between; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:8px 10px; margin-bottom:8px; font-size:12px;">
+ <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+ <input id="autoDailyMailChk" type="checkbox" checked onchange="saveEmailSettings()" style="width:16px; height:16px; accent-color:var(--primary);" />
+ <span>每日首次開啟時自動觸發寄送當日庫存紀錄</span>
+ </label>
+ <span id="lastMailSentText" style="color:var(--muted); font-size:11px;">尚未寄出</span>
+ </div>
+
+ <details style="margin-bottom:10px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; padding:8px 10px; font-size:12px;">
+ <summary style="cursor:pointer; font-weight:700; color:var(--primary-dark);">⚙️ 進階：EmailJS 背景免跳轉自動寄信設定（選填）</summary>
+ <div style="margin-top:8px; display:grid; grid-template-columns:1fr; gap:6px; color:var(--muted); line-height:1.5;">
+ <div>若設定 EmailJS，網頁開啟時可在背景<strong>免跳轉</strong>直接寄出至 <code id="mailPreviewAddr">mychined@gmail.com</code>；未設定則會自動產生日報文字並支援一鍵開啟郵件 App 或複製。</div>
+ <input id="ejsServiceId" type="text" placeholder="EmailJS Service ID（例：service_xxx）" onchange="saveEmailSettings()" style="padding:6px 8px; font-size:12px;" />
+ <input id="ejsTemplateId" type="text" placeholder="EmailJS Template ID（例：template_xxx）" onchange="saveEmailSettings()" style="padding:6px 8px; font-size:12px;" />
+ <input id="ejsPublicKey" type="text" placeholder="EmailJS Public Key（例：user_xxx）" onchange="saveEmailSettings()" style="padding:6px 8px; font-size:12px;" />
+ </div>
+ </details>
+
+ <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+ <button type="button" class="btn btn-sm" onclick="sendDailyInventoryEmail(false)">📤 立即寄出今日庫存紀錄</button>
+ <button type="button" class="btn btn-outline btn-sm" onclick="copyDailyInventoryReport()">📋 複製今日庫存日報</button>
+ </div>
+ </div>
+
  <div class="card">
  <div style="font-weight:700; margin-bottom:8px;">最近進出貨異動紀錄</div>
  <div id="txList" style="font-size:13px; color:var(--muted);">尚無異動紀錄</div>
@@ -791,11 +866,23 @@ const DEFAULT_FIREBASE_PATH = 'tcm_inventory_v5';
 // ★ 診所通行碼設定（預設 8888，可自行修改雙引號內的數字）：
 const CLINIC_PASSCODE = '8888';
 const PASSCODE_AUTH_KEY = 'tcm_passcode_auth_v5';
+const DEFAULT_REPORT_EMAIL = 'mychined@gmail.com';
+const EMAIL_CFG_KEY = 'tcm_email_cfg_v5';
 const VENDORS = ['科達', '正揚', '天一', '勝昌', '港香蘭'];
 const DISCOUNT_KEYS = ['科達', '正揚_複', '正揚_單', '天一', '勝昌', '港香蘭'];
 
 function defaultDiscounts() {
  return { '科達': 1, '正揚_複': 1, '正揚_單': 1, '天一': 1, '勝昌': 1, '港香蘭': 1 };
+}
+function defaultEmailConfig() {
+ return {
+ toEmail: DEFAULT_REPORT_EMAIL,
+ autoDailyEnabled: true,
+ lastAutoSentDate: '',
+ serviceId: '',
+ templateId: '',
+ publicKey: ''
+ };
 }
 
 let state = {
@@ -803,7 +890,9 @@ let state = {
  barcodes: {},
  licenses: {},
  transactions: [],
- discounts: defaultDiscounts()
+ discounts: defaultDiscounts(),
+ dailySnapshots: [],
+ emailConfig: defaultEmailConfig()
 };
 let pendingUnknownScan = null;
 let currentMode = 'IN';
@@ -826,6 +915,9 @@ function loadState() {
  try {
  state = JSON.parse(saved);
  state.discounts = { ...defaultDiscounts(), ...(state.discounts || {}) };
+ state.emailConfig = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
+ if (!Array.isArray(state.dailySnapshots)) state.dailySnapshots = [];
+ if (!Array.isArray(state.transactions)) state.transactions = [];
  state.licenses = { ...(INITIAL_DB.licenses || {}), ...(state.licenses || {}) };
  state.barcodes = { ...(INITIAL_DB.barcodes || {}), ...(state.barcodes || {}) };
  mergeSeededAliases();
@@ -833,6 +925,7 @@ function loadState() {
  } else {
  initFreshState();
  }
+ captureDailySnapshot(false, true);
  updateHeaderAndStats();
 }
 
@@ -842,8 +935,11 @@ function initFreshState() {
  barcodes: JSON.parse(JSON.stringify(INITIAL_DB.barcodes)),
  licenses: JSON.parse(JSON.stringify(INITIAL_DB.licenses || {})),
  transactions: [],
- discounts: defaultDiscounts()
+ discounts: defaultDiscounts(),
+ dailySnapshots: [],
+ emailConfig: defaultEmailConfig()
  };
+ captureDailySnapshot(false, true);
  saveState();
 }
 
@@ -1092,16 +1188,21 @@ function confirmTransaction() {
  drug.batches = drug.batches.filter(b => b.qty > 0);
  }
 
+ const nowObj = new Date();
+ const isoDate = getLocalIsoDate(nowObj);
  state.transactions.unshift({
- time: new Date().toLocaleString('zh-TW'),
+ time: nowObj.toLocaleString('zh-TW'),
+ date: isoDate,
+ ts: nowObj.getTime(),
  type: currentMode,
  drugName: drug.name,
  brand: currentScan.brand,
  qty,
+ remainingStock: drug.stock,
  expiry: currentScan.exp || '-',
  location: drug.location || '-'
  });
-
+ captureDailySnapshot(false, true);
  saveState();
  renderScanResult(drug);
  showToast(`${currentMode === 'IN' ? '進貨' : '扣除'}完成：${drug.name} ${currentMode === 'IN' ? '+' : '-'}${qty} 罐`);
@@ -1978,8 +2079,403 @@ function exportAllPOsCSV() {
  showToast('📥 已匯出全部分廠進貨單 CSV');
 }
 
+// --- 30-DAY DAILY SNAPSHOT, PERIOD REPORT & DAILY EMAIL ---
+function getLocalIsoDate(d = new Date()) {
+ const y = d.getFullYear();
+ const m = String(d.getMonth() + 1).padStart(2, '0');
+ const day = String(d.getDate()).padStart(2, '0');
+ return `${y}-${m}-${day}`;
+}
+
+function parseTxIsoDate(t) {
+ if (t && /^\d{4}-\d{2}-\d{2}$/.test(t.date || '')) return t.date;
+ if (t && t.ts) return getLocalIsoDate(new Date(t.ts));
+ const m = (t && t.time || '').match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+ if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+ return getLocalIsoDate();
+}
+
+function pruneOldSnapshots(snaps) {
+ const cutoff = new Date();
+ cutoff.setHours(0, 0, 0, 0);
+ cutoff.setDate(cutoff.getDate() - 30);
+ const minIso = getLocalIsoDate(cutoff);
+ const byDate = {};
+ (snaps || []).forEach(s => {
+ if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || '')) return;
+ if (s.date >= minIso) byDate[s.date] = s;
+ });
+ return Object.values(byDate).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+}
+
+function mergeSnapshots(localList, cloudList) {
+ const map = {};
+ [...(cloudList || []), ...(localList || [])].forEach(s => {
+ if (!s || !s.date) return;
+ if (!map[s.date] || (s.updatedAt || 0) >= (map[s.date].updatedAt || 0)) {
+ map[s.date] = s;
+ }
+ });
+ return pruneOldSnapshots(Object.values(map));
+}
+
+function captureDailySnapshot(notify = false, silentSave = false) {
+ const today = getLocalIsoDate();
+ const totalStock = state.drugs.reduce((sum, d) => sum + (parseInt(d.stock) || 0), 0);
+ const lowItems = state.drugs.filter(d => d.stock < d.safetyStock).map(d => ({
+ name: d.name,
+ location: d.location || '',
+ stock: d.stock,
+ safetyStock: d.safetyStock,
+ shortage: Math.max(0, d.safetyStock - d.stock)
+ }));
+ const zeroStockItems = state.drugs.filter(d => (parseInt(d.stock) || 0) === 0).map(d => ({
+ name: d.name,
+ location: d.location || '',
+ safetyStock: d.safetyStock
+ }));
+ const todayTx = (state.transactions || []).filter(t => parseTxIsoDate(t) === today);
+ const compactDrugs = state.drugs.map(d => ({
+ name: d.name,
+ location: d.location || '',
+ stock: d.stock,
+ safetyStock: d.safetyStock,
+ brands: getBrandStockSummary(d).map
+ }));
+
+ const snap = {
+ date: today,
+ updatedAt: Date.now(),
+ drugCount: state.drugs.length,
+ totalStock,
+ lowCount: lowItems.length,
+ zeroCount: zeroStockItems.length,
+ lowItems,
+ zeroStockItems,
+ todayTxCount: todayTx.length,
+ drugs: compactDrugs
+ };
+
+ const others = (state.dailySnapshots || []).filter(s => s.date !== today);
+ state.dailySnapshots = pruneOldSnapshots([snap, ...others]);
+ if (!silentSave) saveState();
+ if (document.getElementById('tab-log') && document.getElementById('tab-log').classList.contains('active')) {
+ populateSnapshotDropdown(today);
+ renderSnapshotDetail();
+ }
+ if (notify) showToast(`📸 已更新 ${today} 庫存快照（總罐數 ${totalStock}）`);
+}
+
+function populateSnapshotDropdown(preferredDate = '') {
+ const sel = document.getElementById('snapshotDateSelect');
+ if (!sel) return;
+ state.dailySnapshots = pruneOldSnapshots(state.dailySnapshots || []);
+ const list = state.dailySnapshots;
+ if (!list.length) {
+ sel.innerHTML = '<option value="">尚無近 30 天快照</option>';
+ return;
+ }
+ const curVal = preferredDate || sel.value || list[0].date;
+ sel.innerHTML = list.map(s =>
+ `<option value="${s.date}">${s.date}｜總計 ${s.totalStock} 罐（缺貨 ${s.lowCount} 項）</option>`
+ ).join('');
+ sel.value = list.some(s => s.date === curVal) ? curVal : list[0].date;
+}
+
+function renderSnapshotDetail() {
+ const box = document.getElementById('snapshotDetailBox');
+ const sel = document.getElementById('snapshotDateSelect');
+ if (!box || !sel) return;
+ const targetDate = sel.value;
+ const snap = (state.dailySnapshots || []).find(s => s.date === targetDate);
+ if (!snap) {
+ box.innerHTML = '尚無此日期的庫存快照。';
+ return;
+ }
+ const dayTxs = (state.transactions || []).filter(t => parseTxIsoDate(t) === targetDate);
+ const inList = dayTxs.filter(t => t.type === 'IN');
+ const outList = dayTxs.filter(t => t.type === 'OUT');
+ const nonZeroDrugs = (snap.drugs || []).filter(d => (d.stock || 0) > 0);
+
+ const topBreakdown = nonZeroDrugs.slice(0, 25).map(d => {
+ const bStr = d.brands && Object.keys(d.brands).length
+ ? '（' + Object.entries(d.brands).map(([k, v]) => `${k} ${v}`).join('、') + '）'
+ : '';
+ return `<span class="pill-bqty">${d.name} ${d.stock}罐${bStr}</span>`;
+ }).join('');
+
+ box.innerHTML = `
+ <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--text); font-weight:700; margin-bottom:6px;">
+ <span>📅 ${snap.date} 庫存快照</span>
+ <span>總罐數：${snap.totalStock} 罐 · 缺貨：${snap.lowCount} 項 · 零庫存：${snap.zeroCount} 項</span>
+ </div>
+ <div style="font-size:11px; color:var(--muted); margin-bottom:6px;">
+ 當日異動：進貨 ${inList.reduce((a,b)=>a+(b.qty||0),0)} 罐（${inList.length} 筆）、領藥扣除 ${outList.reduce((a,b)=>a+(b.qty||0),0)} 罐（${outList.length} 筆）。
+ </div>
+ <div style="font-size:11px; font-weight:700; color:var(--primary-dark); margin-bottom:4px;">有庫存藥品明細（共 ${nonZeroDrugs.length} 項，顯示前 ${Math.min(nonZeroDrugs.length, 25)} 項）：</div>
+ <div class="brand-pills">${topBreakdown || '<span style="color:var(--muted);">目前無庫存品項</span>'}</div>
+ `;
+}
+
+function initPeriodInputsIfEmpty() {
+ const startEl = document.getElementById('rangeStartDate');
+ const endEl = document.getElementById('rangeEndDate');
+ if (!startEl || !endEl) return;
+ if (!endEl.value) endEl.value = getLocalIsoDate();
+ if (!startEl.value) {
+ const d = new Date();
+ d.setDate(d.getDate() - 30);
+ startEl.value = getLocalIsoDate(d);
+ }
+}
+
+function setRangePreset(days) {
+ const endObj = new Date();
+ const endStr = getLocalIsoDate(endObj);
+ let startStr = '';
+ if (days === 0) {
+ startStr = `${endObj.getFullYear()}-${String(endObj.getMonth() + 1).padStart(2, '0')}-01`;
+ } else {
+ const sObj = new Date();
+ sObj.setDate(sObj.getDate() - days);
+ startStr = getLocalIsoDate(sObj);
+ }
+ document.getElementById('rangeStartDate').value = startStr;
+ document.getElementById('rangeEndDate').value = endStr;
+ renderPeriodReport();
+}
+
+function renderPeriodReport() {
+ initPeriodInputsIfEmpty();
+ const box = document.getElementById('periodReportSummary');
+ if (!box) return;
+ let startD = document.getElementById('rangeStartDate').value;
+ let endD = document.getElementById('rangeEndDate').value;
+ if (startD && endD && startD > endD) {
+ const tmp = startD; startD = endD; endD = tmp;
+ }
+
+ const inRangeTxs = (state.transactions || []).filter(t => {
+ const td = parseTxIsoDate(t);
+ if (startD && td < startD) return false;
+ if (endD && td > endD) return false;
+ return true;
+ });
+
+ // 1. 叫的藥（進貨入庫 IN）
+ const orderedMap = {};
+ let totalOrderedBottles = 0;
+ inRangeTxs.filter(t => t.type === 'IN').forEach(t => {
+ const key = `${t.drugName}__${t.brand || '未指定'}`;
+ if (!orderedMap[key]) {
+ orderedMap[key] = { drugName: t.drugName, brand: t.brand || '未指定', qty: 0, count: 0, lastDate: parseTxIsoDate(t) };
+ }
+ const q = parseInt(t.qty) || 0;
+ orderedMap[key].qty += q;
+ orderedMap[key].count += 1;
+ totalOrderedBottles += q;
+ const d = parseTxIsoDate(t);
+ if (d > orderedMap[key].lastDate) orderedMap[key].lastDate = d;
+ });
+ const orderedList = Object.values(orderedMap).sort((a, b) => b.qty - a.qty);
+
+ // 2. 用完的藥（期間內有領藥扣除 OUT 且目前庫存為 0，或期間內扣除的藥品）
+ const usedOutMap = {};
+ let totalUsedBottles = 0;
+ inRangeTxs.filter(t => t.type === 'OUT').forEach(t => {
+ const key = t.drugName;
+ if (!usedOutMap[key]) {
+ const curDrug = state.drugs.find(d => d.name === t.drugName);
+ usedOutMap[key] = {
+ drugName: t.drugName,
+ usedQty: 0,
+ currentStock: curDrug ? curDrug.stock : (t.remainingStock ?? 0),
+ location: curDrug ? (curDrug.location || '') : (t.location || '')
+ };
+ }
+ const q = parseInt(t.qty) || 0;
+ usedOutMap[key].usedQty += q;
+ totalUsedBottles += q;
+ });
+
+ // 真正「用完（目前庫存 = 0）」的藥品：包含區間內有領藥且歸零，或區間內曾進貨但目前庫存已為 0
+ const depletedList = Object.values(usedOutMap)
+ .filter(item => item.currentStock === 0)
+ .sort((a, b) => b.usedQty - a.usedQty);
+
+ const orderedHtml = orderedList.length
+ ? orderedList.map(o => `<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; display:flex; justify-content:space-between;"><span><strong>${o.drugName}</strong> <span style="color:var(--muted);">(${o.brand} · 最近 ${o.lastDate})</span></span><strong style="color:#047857;">+${o.qty} 罐</strong></div>`).join('')
+ : '<div style="color:var(--muted);">此期間尚無進貨（叫藥入庫）紀錄</div>';
+
+ const depletedHtml = depletedList.length
+ ? depletedList.map(u => `<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; display:flex; justify-content:space-between;"><span><strong>${u.drugName}</strong> ${u.location ? `<span class="pill pill-loc">${u.location}</span>` : ''}</span><span style="color:var(--danger); font-weight:700;">已用完（期內領出 ${u.usedQty} 罐）</span></div>`).join('')
+ : '<div style="color:var(--muted);">此期間無新用完歸零的藥品（期內累計領藥扣除：' + totalUsedBottles + ' 罐）</div>';
+
+ box.innerHTML = `
+ <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+ <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:8px;">
+ <div style="font-size:11px; color:#065f46; font-weight:700;">📦 區間叫的藥（入庫）</div>
+ <div style="font-size:16px; font-weight:800; color:#047857; margin-top:2px;">${orderedList.length} 品項 / ${totalOrderedBottles} 罐</div>
+ </div>
+ <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:8px;">
+ <div style="font-size:11px; color:#991b1b; font-weight:700;">🪫 區間用完的藥（現況 0 罐）</div>
+ <div style="font-size:16px; font-weight:800; color:#dc2626; margin-top:2px;">${depletedList.length} 品項（領出 ${totalUsedBottles} 罐）</div>
+ </div>
+ </div>
+ <div style="font-weight:700; color:#065f46; margin:6px 0 3px;">【叫的藥明細】</div>
+ <div style="max-height:140px; overflow-y:auto; margin-bottom:8px;">${orderedHtml}</div>
+ <div style="font-weight:700; color:#991b1b; margin:6px 0 3px;">【用完的藥明細（目前庫存 0 罐）】</div>
+ <div style="max-height:140px; overflow-y:auto;">${depletedHtml}</div>
+ `;
+}
+
+function loadEmailSettingsUI() {
+ const cfg = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
+ const mailInp = document.getElementById('reportEmailInput');
+ const autoChk = document.getElementById('autoDailyMailChk');
+ const svcInp = document.getElementById('ejsServiceId');
+ const tplInp = document.getElementById('ejsTemplateId');
+ const pubInp = document.getElementById('ejsPublicKey');
+ const prevEl = document.getElementById('mailPreviewAddr');
+ const lastEl = document.getElementById('lastMailSentText');
+ const pillEl = document.getElementById('autoMailStatusPill');
+ if (mailInp) mailInp.value = cfg.toEmail || DEFAULT_REPORT_EMAIL;
+ if (autoChk) autoChk.checked = cfg.autoDailyEnabled !== false;
+ if (svcInp) svcInp.value = cfg.serviceId || '';
+ if (tplInp) tplInp.value = cfg.templateId || '';
+ if (pubInp) pubInp.value = cfg.publicKey || '';
+ if (prevEl) prevEl.textContent = cfg.toEmail || DEFAULT_REPORT_EMAIL;
+ if (lastEl) lastEl.textContent = cfg.lastAutoSentDate ? `上次寄出：${cfg.lastAutoSentDate}` : '尚未寄出';
+ if (pillEl) {
+ const on = cfg.autoDailyEnabled !== false;
+ pillEl.className = 'pill ' + (on ? 'pill-ok' : 'pill-low');
+ pillEl.textContent = on ? '每日自動檢查已啟用' : '自動寄信已停用';
+ }
+}
+
+function saveEmailSettings() {
+ state.emailConfig = {
+ ...defaultEmailConfig(),
+ ...(state.emailConfig || {}),
+ toEmail: (document.getElementById('reportEmailInput')?.value || DEFAULT_REPORT_EMAIL).trim() || DEFAULT_REPORT_EMAIL,
+ autoDailyEnabled: !!document.getElementById('autoDailyMailChk')?.checked,
+ serviceId: (document.getElementById('ejsServiceId')?.value || '').trim(),
+ templateId: (document.getElementById('ejsTemplateId')?.value || '').trim(),
+ publicKey: (document.getElementById('ejsPublicKey')?.value || '').trim()
+ };
+ saveState();
+ loadEmailSettingsUI();
+}
+
+function buildDailyReportText() {
+ const today = getLocalIsoDate();
+ const totalStock = state.drugs.reduce((sum, d) => sum + (parseInt(d.stock) || 0), 0);
+ const lowDrugs = state.drugs.filter(d => d.stock < d.safetyStock);
+ const zeroDrugs = state.drugs.filter(d => (parseInt(d.stock) || 0) === 0);
+ const todayTxs = (state.transactions || []).filter(t => parseTxIsoDate(t) === today);
+
+ const lines = [
+ `【中藥庫存每日紀錄】${today}`,
+ `藥品總數：${state.drugs.length} 項｜目前總庫存：${totalStock} 罐｜低於安全量：${lowDrugs.length} 項｜零庫存：${zeroDrugs.length} 項`,
+ `今日異動筆數：${todayTxs.length} 筆`,
+ ''
+ ];
+
+ if (todayTxs.length) {
+ lines.push('--- 今日進出貨異動 ---');
+ todayTxs.slice(0, 40).forEach(t => {
+ lines.push(`${t.type === 'IN' ? '+進貨' : '-領藥'} ${t.drugName} (${t.brand}) ${t.qty}罐｜剩餘 ${t.remainingStock ?? '-'}罐｜${t.time}`);
+ });
+ lines.push('');
+ }
+
+ if (lowDrugs.length) {
+ lines.push('--- 低於安全庫存提醒 ---');
+ lowDrugs.slice(0, 40).forEach(d => {
+ lines.push(`${d.name} [${d.location || '無儲位'}] 現有 ${d.stock} / 安全 ${d.safetyStock}（缺 ${Math.max(0, d.safetyStock - d.stock)} 罐）`);
+ });
+ lines.push('');
+ }
+
+ lines.push('--- 目前有庫存藥品一覽 ---');
+ state.drugs.filter(d => (parseInt(d.stock) || 0) > 0).forEach(d => {
+ const { map } = getBrandStockSummary(d);
+ const bTxt = Object.keys(map).length ? ' (' + Object.entries(map).map(([k, v]) => `${k}${v}`).join(',') + ')' : '';
+ lines.push(`${d.name}${d.location ? '[' + d.location + ']' : ''}: ${d.stock}罐${bTxt}`);
+ });
+
+ return lines.join('\n');
+}
+
+function copyDailyInventoryReport() {
+ copyText(buildDailyReportText(), '✅ 已複製今日庫存紀錄日報！');
+}
+
+async function sendDailyInventoryEmail(isAuto = false) {
+ const cfg = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
+ const toEmail = (cfg.toEmail || DEFAULT_REPORT_EMAIL).trim() || DEFAULT_REPORT_EMAIL;
+ const today = getLocalIsoDate();
+ const reportBody = buildDailyReportText();
+ const subject = `中藥庫存每日紀錄（${today}）`;
+
+ // 若已設定 EmailJS 參數，直接走背景發送
+ if (cfg.serviceId && cfg.templateId && cfg.publicKey) {
+ try {
+ const resp = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({
+ service_id: cfg.serviceId,
+ template_id: cfg.templateId,
+ user_id: cfg.publicKey,
+ template_params: {
+ to_email: toEmail,
+ subject: subject,
+ date: today,
+ message: reportBody
+ }
+ })
+ });
+ if (!resp.ok) throw new Error('HTTP ' + resp.status);
+ state.emailConfig.lastAutoSentDate = today;
+ saveState();
+ loadEmailSettingsUI();
+ if (!isAuto) showToast(`✉️ 已寄出今日庫存紀錄至 ${toEmail}`);
+ return true;
+ } catch (err) {
+ if (!isAuto) showToast('背景寄信失敗，改為複製日報並開啟郵件：' + err.message);
+ }
+ }
+
+ // 未設定 EmailJS 或背景發送失敗時：手動點擊時複製內容並開啟 mailto
+ if (!isAuto) {
+ copyText(reportBody, `📋 已複製今日日報，正開啟郵件寄往 ${toEmail}`);
+ const mailtoUrl = `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(reportBody.slice(0, 1800))}`;
+ window.location.href = mailtoUrl;
+ }
+ return false;
+}
+
+function checkAutoDailyMail() {
+ const cfg = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
+ if (cfg.autoDailyEnabled === false) return;
+ const today = getLocalIsoDate();
+ if (cfg.lastAutoSentDate === today) return;
+ // 僅在已設定 EmailJS 背景服務時自動靜默寄送，避免每次開網頁跳出 mailto 干擾操作
+ if (cfg.serviceId && cfg.templateId && cfg.publicKey) {
+ sendDailyInventoryEmail(true);
+ }
+}
+
 // --- LOGS & EXPORT ---
 function renderLogs() {
+ initPeriodInputsIfEmpty();
+ captureDailySnapshot(false, true);
+ populateSnapshotDropdown();
+ renderSnapshotDetail();
+ renderPeriodReport();
+ loadEmailSettingsUI();
+ const el = document.getElementById('txList');
  const el = document.getElementById('txList');
  if (!state.transactions.length) { el.innerHTML = '尚無異動紀錄'; return; }
  el.innerHTML = state.transactions.slice(0, 50).map(t => `
@@ -2120,6 +2616,12 @@ function connectFirebase(url, path, userInitiated = false) {
  mergeSeededAliases();
  state.transactions = Array.isArray(cloud.transactions) ? cloud.transactions : Object.values(cloud.transactions || {});
  state.discounts = { ...defaultDiscounts(), ...(cloud.discounts || {}) };
+ if (Array.isArray(cloud.dailySnapshots)) {
+ state.dailySnapshots = mergeSnapshots(state.dailySnapshots || [], cloud.dailySnapshots);
+ }
+ if (cloud.emailConfig && typeof cloud.emailConfig === 'object') {
+ state.emailConfig = { ...defaultEmailConfig(), ...cloud.emailConfig };
+ }
  saveState(true);
  renderInventory();
  renderLogs();
@@ -2146,8 +2648,10 @@ function pushStateToCloud() {
  drugs: state.drugs,
  barcodes: state.barcodes,
  licenses: state.licenses,
- transactions: (state.transactions || []).slice(0, 200),
+ transactions: (state.transactions || []).slice(0, 300),
  discounts: state.discounts,
+ dailySnapshots: (state.dailySnapshots || []).slice(0, 30),
+ emailConfig: state.emailConfig || defaultEmailConfig(),
  _updatedAt: Date.now(),
  _updatedBy: CLIENT_ID
  };
@@ -2175,6 +2679,12 @@ function forcePullFromCloud() {
  mergeSeededAliases();
  state.transactions = Array.isArray(cloud.transactions) ? cloud.transactions : Object.values(cloud.transactions || {});
  state.discounts = { ...defaultDiscounts(), ...(cloud.discounts || {}) };
+ if (Array.isArray(cloud.dailySnapshots)) {
+ state.dailySnapshots = mergeSnapshots(state.dailySnapshots || [], cloud.dailySnapshots);
+ }
+ if (cloud.emailConfig && typeof cloud.emailConfig === 'object') {
+ state.emailConfig = { ...defaultEmailConfig(), ...cloud.emailConfig };
+ }
  saveState(true);
  renderInventory();
  renderLogs();
@@ -2591,6 +3101,7 @@ const initFbCfg = getSavedFbConfig();
 if (initFbCfg && initFbCfg.url) {
  connectFirebase(initFbCfg.url, initFbCfg.path, false);
 }
+checkAutoDailyMail();
 </script>
 </body>
 </html>
