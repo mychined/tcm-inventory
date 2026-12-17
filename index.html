@@ -3126,11 +3126,12 @@ function renderLogs() {
  el.innerHTML = filteredTxs.slice(0, 80).map(t => {
  const isIn = t.type === 'IN';
  const isEdit = t.type === 'EDIT';
- const tagText = isIn ? '➕ 進貨' : (isEdit ? '✏️ 改庫存/參數' : '➖ 扣除');
+ const isUndo = t.type === 'UNDO_OUT';
+ const tagText = isIn ? '➕ 進貨' : (isUndo ? '↩ 誤扣補回' : (isEdit ? '✏️ 改庫存/參數' : '➖ 扣除'));
  const actorLabel = t.actorName ? `更改人：<strong>${t.actorName}</strong>${t.actorRole ? `（${t.actorRole}）` : ''}` : '更改人：未紀錄';
- const deltaVal = isEdit ? (typeof t.delta === 'number' ? t.delta : 0) : (isIn ? t.qty : -t.qty);
+ const deltaVal = isEdit ? (typeof t.delta === 'number' ? t.delta : 0) : ((isIn || isUndo) ? t.qty : -t.qty);
  const qtyBadge = deltaVal > 0 ? `+${deltaVal}` : (deltaVal < 0 ? `${deltaVal}` : `庫存 ${t.remainingStock ?? ''}`);
- const badgeColor = deltaVal > 0 ? '#059669' : (deltaVal < 0 ? '#dc2626' : '#0369a1');
+ const badgeColor = isUndo ? '#0284c7' : (deltaVal > 0 ? '#059669' : (deltaVal < 0 ? '#dc2626' : '#0369a1'));
  const txIdx = state.transactions.indexOf(t);
  const undoBtn = (t.type === 'OUT' && !t.undone && txIdx !== -1)
  ? `<button type="button" class="btn btn-outline btn-xs" style="margin-top:4px;" onclick="undoOutTransaction(${txIdx})">↩ 補回 ${t.qty || 1} 罐</button>`
@@ -3182,7 +3183,7 @@ function undoOutTransaction(txIdx) {
  time: nowObj.toLocaleString('zh-TW'),
  date: isoDate,
  ts: nowObj.getTime(),
- type: 'IN',
+ type: 'UNDO_OUT',
  drugName: drug.name,
  brand: brandClean,
  qty: restoreQty,
