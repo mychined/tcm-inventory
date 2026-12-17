@@ -277,6 +277,7 @@
  <div class="demo-chips">
  <span class="chip" onclick="handleScan('4719869392497,P16119,2029/06/09,KG357002,200G')">🟢 港香蘭 QR（含效期）</span>
  <span class="chip" onclick="handleScan('4715688215627|073826005290703K')">🔵 科達 雙條碼（含效期）</span>
+ <span class="chip" onclick="handleScan('471967410687625022433    20250224202802241311 G200   TWA 000000200')">🟡 順天堂 QR（含製造+效期）</span>
  <span class="chip" onclick="handleScan('4712765594675')">🟠 正揚 純13碼（觸發效期掃描）</span>
  </div>
  </div>
@@ -299,6 +300,7 @@
  <div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:10px; font-size:13px;">
  <div>條碼：<code id="resEan">-</code></div>
  <div>批號：<span id="resLot">-</span></div>
+ <div id="resMfgRow" style="display:none;">製造日期：<span id="resMfg">-</span></div>
  <div style="margin-top:4px; display:flex; align-items:center; justify-content:space-between;">
  <span>有效日期：<strong id="resExp" style="color:var(--primary);">-</strong></span>
  <button class="btn btn-outline btn-sm" onclick="openExpiryModal()">📷 掃描/修改效期</button>
@@ -760,8 +762,15 @@ function handleScan(raw) {
  if (!raw) return;
  document.getElementById('manualInput').value = raw;
 
- let ean = '', lot = '', exp = '', needsExpiryScan = false;
- if (raw.includes(',')) {
+ let ean = '', lot = '', mfg = '', exp = '', needsExpiryScan = false;
+ const stMatch = raw.match(/^(\d{13})([A-Za-z0-9-]+?)\s+(20\d{2})(\d{2})(\d{2})(20\d{2})(\d{2})(\d{2})/);
+ if (stMatch) {
+ // 順天堂 QR：13碼條碼 + 批號 + 空白 + 製造日期(8碼) + 有效日期(8碼)
+ ean = stMatch[1];
+ lot = stMatch[2];
+ mfg = `${stMatch[3]}-${stMatch[4]}-${stMatch[5]}`;
+ exp = `${stMatch[6]}-${stMatch[7]}-${stMatch[8]}`;
+ } else if (raw.includes(',')) {
  const parts = raw.split(',').map(s => s.trim());
  ean = parts[0].replace(/\D/g, '').slice(0, 13);
  lot = parts[1] || '';
@@ -783,7 +792,7 @@ function handleScan(raw) {
  const drug = state.drugs.find(d => d.name === mapping.drugName);
  if (!drug) { showToast('找不到對應藥品主檔：' + mapping.drugName); return; }
 
- currentScan = { raw, ean, lot, exp, brand: mapping.brand, drugName: drug.name };
+ currentScan = { raw, ean, lot, mfg, exp, brand: mapping.brand, drugName: drug.name };
  renderScanResult(drug);
 
  if (needsExpiryScan && currentMode === 'IN') {
@@ -802,6 +811,11 @@ function renderScanResult(drug) {
  document.getElementById('resStock').textContent = drug.stock;
  document.getElementById('resEan').textContent = currentScan.ean;
  document.getElementById('resLot').textContent = currentScan.lot || '無';
+ const mfgRow = document.getElementById('resMfgRow');
+ if (mfgRow) {
+ mfgRow.style.display = currentScan.mfg ? 'block' : 'none';
+ document.getElementById('resMfg').textContent = currentScan.mfg || '-';
+ }
  document.getElementById('resExp').textContent = currentScan.exp || '未設定（點右側掃描）';
  document.getElementById('resQty').value = 1;
 }
