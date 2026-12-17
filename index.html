@@ -6,7 +6,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
- <title>中藥庫存管理 PWA v5（Firebase 雲端即時同步版）</title>
+ <title>中藥庫存管理 PWA v5.1（Firebase 同步＋通行碼保護版）</title>
  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -229,6 +229,13 @@
  }
  .sync-badge.online { background: #10b981; border-color: #34d399; color: #fff; }
  .sync-badge.error { background: #ef4444; border-color: #fca5a5; color: #fff; }
+ .lock-badge {
+ display: inline-flex; align-items: center; gap: 3px;
+ padding: 4px 8px; border-radius: 99px; font-size: 11px; font-weight: 700;
+ cursor: pointer; border: 1px solid rgba(255,255,255,0.35);
+ background: rgba(15,23,42,0.28); color: #fff; white-space: nowrap;
+ }
+ .lock-badge.unlocked { background: #0284c7; border-color: #7dd3fc; color: #fff; }
  </style>
 </head>
 <body>
@@ -237,6 +244,7 @@
  <div style="display:flex; align-items:center; gap:8px; min-width:0;">
  <h1>🌿 中藥庫存</h1>
  <button id="syncBadge" class="sync-badge" onclick="openSyncModal()">☁️ 未連線</button>
+ <button id="lockBadge" class="lock-badge" onclick="openPasscodeModal()">🔒 唯讀</button>
  </div>
  <button class="btn btn-order btn-sm" onclick="openOrderModal()">🛒 比價叫貨 (<span id="hdrLowCount">0</span>)</button>
 </header>
@@ -526,6 +534,29 @@
  </div>
 </div>
 
+<!-- PASSCODE MODAL -->
+<div id="passcodeModal" class="modal-backdrop">
+ <div class="modal" style="max-width:400px;">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+ <h2>🔐 診所通行碼驗證</h2>
+ <button class="btn btn-outline btn-sm" onclick="closePasscodeModal()">關閉</button>
+ </div>
+ <div id="passcodeLockedView">
+ <p style="font-size:13px; color:var(--muted); margin:0 0 10px;">
+ 目前為<strong>唯讀模式</strong>，輸入診所通行碼即可解鎖「進出貨、改價、設折扣」等修改權限。
+ </p>
+ <input id="passcodeInput" type="password" inputmode="numeric" placeholder="請輸入診所通行碼..." style="text-align:center; font-size:20px; letter-spacing:4px; margin-bottom:10px;" onkeydown="if(event.key==='Enter') verifyPasscode()" />
+ <button class="btn btn-block" onclick="verifyPasscode()">🔓 驗證並解鎖修改權限</button>
+ </div>
+ <div id="passcodeUnlockedView" style="display:none;">
+ <p style="font-size:13px; color:#047857; font-weight:700; margin:0 0 12px;">
+ ✅ 此裝置目前已解鎖，可直接進行進出貨與資料修改。
+ </p>
+ <button class="btn btn-danger btn-block" onclick="lockDevice()">🔒 立即鎖定回唯讀模式</button>
+ </div>
+ </div>
+</div>
+
 <!-- BOTTOM NAV -->
 <nav class="nav-bar">
  <button class="nav-item active" id="nav-scan" onclick="switchTab('scan', this)"><span class="nav-icon">📷</span>掃描作業</button>
@@ -540,6 +571,9 @@ const FB_CFG_KEY = 'tcm_firebase_cfg_v5';
 // ★ 若要全診所免設定自動同步，請把你的 Firebase Realtime Database 網址貼在下方雙引號內：
 const DEFAULT_FIREBASE_URL = 'https://tcm-inventory-6a7d3-default-rtdb.asia-southeast1.firebasedatabase.app';
 const DEFAULT_FIREBASE_PATH = 'tcm_inventory_v5';
+// ★ 診所通行碼設定（預設 8888，可自行修改雙引號內的數字）：
+const CLINIC_PASSCODE = '8888';
+const PASSCODE_AUTH_KEY = 'tcm_passcode_auth_v5';
 const VENDORS = ['科達', '正揚', '天一', '勝昌', '港香蘭'];
 const DISCOUNT_KEYS = ['科達', '正揚_複', '正揚_單', '天一', '勝昌', '港香蘭'];
 
@@ -778,6 +812,7 @@ function adjQty(delta) {
 }
 
 function confirmTransaction() {
+ if (!requireUnlock()) return;
  if (!currentScan) return;
  const qty = Math.max(1, parseInt(document.getElementById('resQty').value) || 1);
  const drug = state.drugs.find(d => d.name === currentScan.drugName);
@@ -1033,6 +1068,7 @@ function toggleDiscountPanel() {
 }
 
 function updateDiscount(vendor, val) {
+ if (!requireUnlock()) { openOrderModal(); return; }
  const num = parseFloat(val);
  state.discounts[vendor] = (isNaN(num) || num <= 0) ? 1 : Math.min(1, num);
  saveState();
@@ -1040,6 +1076,7 @@ function updateDiscount(vendor, val) {
 }
 
 function resetDiscounts() {
+ if (!requireUnlock()) return;
  DISCOUNT_KEYS.forEach(k => {
  state.discounts[k] = 1;
  const inp = document.getElementById('disc-' + k);
@@ -1204,6 +1241,7 @@ function closePriceEditModal() {
 }
 
 function saveEditedPrices() {
+ if (!requireUnlock()) return;
  const drug = state.drugs.find(d => d.id === editingPriceDrugId);
  if (!drug) return;
  if (!drug.prices) drug.prices = {};
@@ -1424,6 +1462,7 @@ function downloadFile(content, filename, mime) {
 }
 
 function resetData() {
+ if (!requireUnlock()) return;
  if (confirm('確定要重置為最初匯入的 CSV 庫存與價目表資料嗎？')) {
  initFreshState(); renderInventory(); renderLogs();
  showToast('已重置為初始資料');
@@ -1560,6 +1599,7 @@ function pushStateToCloud() {
 }
 
 function forcePushToCloud() {
+ if (!requireUnlock()) return;
  if (!fbRef) { showToast('請先連線 Firebase'); return; }
  if (!confirm('確定要用這台裝置目前的庫存資料覆蓋雲端嗎？')) return;
  pushStateToCloud();
@@ -1582,7 +1622,62 @@ function forcePullFromCloud() {
  });
 }
 
+// --- CLINIC PASSCODE LOCK ---
+let isUnlocked = localStorage.getItem(PASSCODE_AUTH_KEY) === CLINIC_PASSCODE;
+
+function updateLockUI() {
+ const badge = document.getElementById('lockBadge');
+ if (badge) {
+ badge.className = 'lock-badge' + (isUnlocked ? ' unlocked' : '');
+ badge.textContent = isUnlocked ? '🔓 已解鎖' : '🔒 唯讀';
+ }
+}
+
+function openPasscodeModal() {
+ document.getElementById('passcodeLockedView').style.display = isUnlocked ? 'none' : 'block';
+ document.getElementById('passcodeUnlockedView').style.display = isUnlocked ? 'block' : 'none';
+ const inp = document.getElementById('passcodeInput');
+ if (inp) inp.value = '';
+ document.getElementById('passcodeModal').classList.add('open');
+ if (!isUnlocked && inp) setTimeout(() => inp.focus(), 120);
+}
+
+function closePasscodeModal() {
+ document.getElementById('passcodeModal').classList.remove('open');
+}
+
+function verifyPasscode() {
+ const val = (document.getElementById('passcodeInput').value || '').trim();
+ if (val === CLINIC_PASSCODE) {
+ isUnlocked = true;
+ localStorage.setItem(PASSCODE_AUTH_KEY, CLINIC_PASSCODE);
+ updateLockUI();
+ closePasscodeModal();
+ showToast('🔓 通行碼正確，已解鎖修改權限！');
+ } else {
+ showToast('❌ 通行碼錯誤，請重新輸入');
+ const inp = document.getElementById('passcodeInput');
+ if (inp) { inp.value = ''; inp.focus(); }
+ }
+}
+
+function lockDevice() {
+ isUnlocked = false;
+ localStorage.removeItem(PASSCODE_AUTH_KEY);
+ updateLockUI();
+ closePasscodeModal();
+ showToast('🔒 已切換回唯讀模式');
+}
+
+function requireUnlock() {
+ if (isUnlocked) return true;
+ showToast('🔒 請先輸入診所通行碼解鎖修改權限');
+ openPasscodeModal();
+ return false;
+}
+
 loadState();
+updateLockUI();
 updateSortButtons();
 const initFbCfg = getSavedFbConfig();
 if (initFbCfg && initFbCfg.url) {
