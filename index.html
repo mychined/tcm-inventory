@@ -1356,17 +1356,6 @@ function renderInventory() {
  container.innerHTML = list.slice(0, 120).map(d => {
  const shortage = d.safetyStock - d.stock;
  const isLow = shortage > 0;
- const earliestExp = getEarliestExpiry(d);
- let expBadge = '';
- if (earliestExp) {
- const days = getDaysUntil(earliestExp);
- let cls = 'pill-exp', prefix = '效期 ';
- if (days !== null && days < 0) { cls = 'pill-exp-dead'; prefix = '已過期 '; }
- else if (days !== null && days <= 180) { cls = 'pill-exp-soon'; prefix = '即期 '; }
- expBadge = `<span class="pill ${cls}">${prefix}${earliestExp}</span>`;
- }
- const lowV = getLowestVendor(d);
- const priceHint = lowV.vendor ? `<span style="color:#047857; font-weight:600;">最低 ${lowV.vendor} $${lowV.price}</span>` : '';
  const brandHtml = renderBrandBreakdownPills(d);
  return `
  <div class="drug-item clickable" onclick="openDrugEditModal('${d.id}')">
@@ -1376,13 +1365,7 @@ function renderInventory() {
  ${d.location ? `<span class="pill pill-loc">${d.location}</span>` : ''}
  ${isLow ? `<span class="pill pill-low">缺 ${shortage} 罐</span>` : `<span class="pill pill-ok">正常</span>`}
  </div>
- <div class="drug-meta">
- ${d.type ? `<span>${d.type}方</span>` : ''}
- ${d.zhuyin ? `<span>${d.zhuyin}</span>` : ''}
- ${(d.aliases && d.aliases.length) ? `<span style="color:#0369a1;">別名：${d.aliases.join('、')}</span>` : ''}
- ${expBadge}
- ${priceHint}
- </div>
+ ${(d.aliases && d.aliases.length) ? `<div class="drug-meta"><span style="color:#0369a1;">別名：${d.aliases.join('、')}</span></div>` : ''}
  ${brandHtml}
  </div>
  <div class="stock-box">
@@ -1413,11 +1396,37 @@ function getBrandStockSummary(drug) {
  return { map, batchSum, unassigned };
 }
 
+function formatExpiryCompact(expStr) {
+ return String(expStr || '').replace(/\D/g, '');
+}
+
 function renderBrandBreakdownPills(drug) {
  const { map, unassigned } = getBrandStockSummary(drug);
  const entries = Object.entries(map);
  if (!entries.length && !(drug.brands && drug.brands.length)) return '';
- let pills = entries.map(([br, q]) => `<span class="pill-bqty">${br} ${q}罐</span>`);
+
+ const pills = [];
+ entries.forEach(([br, q]) => {
+ const brBatches = (drug.batches || []).filter(b => (b.brand || '未指定') === br && (parseInt(b.qty) || 0) > 0);
+ const expGroup = {};
+ let datedQty = 0;
+ brBatches.forEach(b => {
+ const expKey = formatExpiryCompact(b.expiry);
+ const bq = parseInt(b.qty) || 0;
+ if (expKey) {
+ expGroup[expKey] = (expGroup[expKey] || 0) + bq;
+ datedQty += bq;
+ }
+ });
+ const expParts = Object.entries(expGroup)
+ .sort((a, b) => a[0].localeCompare(b[0]))
+ .map(([ymd, eq]) => `${ymd}×${eq}`);
+ const undatedQty = Math.max(0, q - datedQty);
+ if (undatedQty > 0) expParts.push(`無效期×${undatedQty}`);
+ const detailStr = expParts.length ? ` ${expParts.join(', ')}` : '';
+ pills.push(`<span class="pill-bqty">${br} ${q}罐${detailStr}</span>`);
+ });
+
  if (unassigned > 0) {
  if (entries.length) {
  pills.push(`<span class="pill-bqty" style="background:#fffbeb; border-color:#fde68a; color:#92400e;">未分廠 ${unassigned}罐</span>`);
