@@ -261,9 +261,39 @@
  .pill-bqty { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 11px; padding: 1px 6px; border-radius: 99px; font-weight: 600; }
  .batch-row { display: grid; grid-template-columns: 82px 1fr 64px 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
  .batch-row input, .batch-row select { padding: 6px 8px; font-size: 13px; }
+ body.logged-out > :not(#authGateScreen):not(#toast) { display: none !important; }
+ #authGateScreen {
+ display: none; position: fixed; inset: 0; z-index: 95;
+ background: linear-gradient(160deg, #0f766e 0%, #115e59 55%, #0f172a 100%);
+ align-items: center; justify-content: center; padding: 20px;
+ }
+ body.logged-out #authGateScreen { display: flex; }
+ .auth-card {
+ width: 100%; max-width: 390px; background: #fff; border-radius: 20px;
+ padding: 24px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.28); text-align: center;
+ }
+ .auth-card h2 { margin: 0 0 6px; font-size: 20px; color: var(--text); }
+ .auth-card p { margin: 0 0 16px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+ .role-pill {
+ display: inline-flex; align-items: center; gap: 4px;
+ padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700;
+ background: #e0f2fe; color: #0369a1;
+ }
+ .role-pill.admin { background: #dcfce7; color: #15803d; }
+ .role-pill.csv_only { background: #fef3c7; color: #b45309; }
  </style>
 </head>
-<body>
+<body class="logged-out">
+
+<div id="authGateScreen">
+ <div class="auth-card">
+ <div style="font-size:38px; margin-bottom:6px;">🌿</div>
+ <h2>中藥庫存管理系統</h2>
+ <p>請輸入人員通行碼登入後使用系統。<br/>未登入狀態僅顯示此登入畫面。</p>
+ <input id="gatePasscodeInput" type="password" inputmode="numeric" placeholder="請輸入通行碼..." style="text-align:center; font-size:22px; letter-spacing:5px; margin-bottom:12px;" onkeydown="if(event.key==='Enter') verifyGatePasscode()" />
+ <button type="button" class="btn btn-block" style="padding:12px; font-size:15px;" onclick="verifyGatePasscode()">🔓 驗證並登入</button>
+ </div>
+</div>
 
 <header>
  <div style="display:flex; align-items:center; gap:8px; min-width:0;">
@@ -667,7 +697,7 @@
  <p style="font-size:13px; color:#047857; font-weight:700; margin:0 0 12px;">
  ✅ 此裝置目前已解鎖，可直接進行進出貨與資料修改。
  </p>
- <button class="btn btn-danger btn-block" onclick="lockDevice()">🔒 立即鎖定回唯讀模式</button>
+ <button class="btn btn-danger btn-block" onclick="lockDevice()">🔒 立即登出並返回登入畫面</button>
  </div>
  </div>
 </div>
@@ -873,9 +903,17 @@ const FB_CFG_KEY = 'tcm_firebase_cfg_v5';
 // ★ 若要全診所免設定自動同步，請把你的 Firebase Realtime Database 網址貼在下方雙引號內：
 const DEFAULT_FIREBASE_URL = 'https://tcm-inventory-6a7d3-default-rtdb.asia-southeast1.firebasedatabase.app';
 const DEFAULT_FIREBASE_PATH = 'tcm_inventory_v5';
-// ★ 診所通行碼設定（預設 8888，可自行修改雙引號內的數字）：
+// ★ 診所多組人員通行碼設定：
+// 8888 為院長（全部權限）、00001 為店長（全部權限）、00002 為診助（僅下載 CSV 權限）
+const CLINIC_PASSCODES = {
+ '8888': { name: '院長', role: 'admin' },
+ '00001': { name: '店長', role: 'admin' },
+ '00002': { name: '診助', role: 'csv_only' }
+};
 const CLINIC_PASSCODE = '8888';
 const PASSCODE_AUTH_KEY = 'tcm_passcode_auth_v5';
+const PASSCODE_USER_KEY = 'tcm_passcode_user_v5';
+const PASSCODE_ROLE_KEY = 'tcm_passcode_role_v5';
 const DEFAULT_REPORT_EMAIL = 'mychined@gmail.com';
 const EMAIL_CFG_KEY = 'tcm_email_cfg_v5';
 const VENDORS = ['科達', '正揚', '天一', '勝昌', '港香蘭'];
@@ -1214,6 +1252,8 @@ function confirmTransaction() {
 
  const nowObj = new Date();
  const isoDate = getLocalIsoDate(nowObj);
+ const actorName = currentPasscodeUser || '未知人員';
+ const actorRole = getRoleLabel(currentPasscodeRole);
  state.transactions.unshift({
  time: nowObj.toLocaleString('zh-TW'),
  date: isoDate,
@@ -1224,7 +1264,9 @@ function confirmTransaction() {
  qty,
  remainingStock: drug.stock,
  expiry: currentScan.exp || '-',
- location: drug.location || '-'
+ location: drug.location || '-',
+ actorName,
+ actorRole
  });
  captureDailySnapshot(false, true);
  saveState();
@@ -1673,6 +1715,7 @@ function saveDrugEdit() {
  });
  }
 
+ const prevStock = parseInt(drug.stock) || 0;
  drug.name = newName;
  drug.type = document.getElementById('de-type').value;
  drug.location = (document.getElementById('de-loc').value || '').trim().toUpperCase();
@@ -1711,10 +1754,32 @@ function saveDrugEdit() {
  else drug.prices[v] = Math.max(0, parseInt(val) || 0);
  });
 
+ const nowObj = new Date();
+ const isoDate = getLocalIsoDate(nowObj);
+ const actorName = currentPasscodeUser || '未知人員';
+ const actorRole = getRoleLabel(currentPasscodeRole);
+ const stockDelta = drug.stock - prevStock;
+ state.transactions.unshift({
+ time: nowObj.toLocaleString('zh-TW'),
+ date: isoDate,
+ ts: nowObj.getTime(),
+ type: 'EDIT',
+ drugName: drug.name,
+ brand: (drug.batches && drug.batches[0] && drug.batches[0].brand) || (drug.brands && drug.brands[0]) || '參數調整',
+ qty: Math.abs(stockDelta),
+ delta: stockDelta,
+ prevStock,
+ remainingStock: drug.stock,
+ expiry: getEarliestExpiry(drug) || '-',
+ location: drug.location || '-',
+ actorName,
+ actorRole
+ });
+
  saveState();
  closeDrugEditModal();
  renderInventory();
- showToast(`✅ 已更新「${drug.name}」的所有參數！`);
+ showToast(`✅ 已更新「${drug.name}」的所有參數（操作人：${actorName}）！`);
 }
 
 // --- 5-VENDOR COMPARISON ORDER MODAL ---
@@ -2088,6 +2153,7 @@ function copyAllPOs() {
 }
 
 function exportSinglePOCSV(vendor) {
+ if (!requireCsvPermission()) return;
  const items = getGroupedPOs()[vendor] || [];
  if (!items.length) return;
  let csv = '\uFEFF廠商,項次,儲位,單複方,藥品名,牌價,折扣,折後單價,進貨罐數,小計\n';
@@ -2100,6 +2166,7 @@ function exportSinglePOCSV(vendor) {
 }
 
 function exportAllPOsCSV() {
+ if (!requireCsvPermission()) return;
  const groups = getGroupedPOs();
  let csv = '\uFEFF廠商,儲位,單複方,藥品名,牌價,折扣,折後單價,進貨罐數,小計\n';
  VENDORS.forEach(v => {
@@ -2268,6 +2335,7 @@ function renderSnapshotDetail() {
 }
 
 function exportSnapshotCSV() {
+ if (!requireCsvPermission()) return;
  const sel = document.getElementById('snapshotDateSelect');
  const targetDate = sel ? sel.value : '';
  if (!targetDate) { showToast('請先選擇要下載的快照日期'); return; }
@@ -2646,6 +2714,7 @@ function csvCell(v) {
 }
 
 function exportPeriodOrderedCSV() {
+ if (!requireCsvPermission()) return;
  const { startD, endD, orderedList } = getPeriodReportData();
  if (!orderedList.length) { showToast('此期間沒有進貨（叫的藥）紀錄可匯出'); return; }
  let csv = '\uFEFF統計起日,統計迄日,藥品名,廠牌,儲位,區間入庫罐數,入庫筆數,目前庫存,最近入庫日期\n';
@@ -2658,6 +2727,7 @@ function exportPeriodOrderedCSV() {
 }
 
 function exportPeriodDepletedCSV() {
+ if (!requireCsvPermission()) return;
  const { startD, endD, depletedList } = getPeriodReportData();
  if (!depletedList.length) { showToast('此期間沒有用完歸零的藥品可匯出'); return; }
  let csv = '\uFEFF統計起日,統計迄日,藥品名,儲位,區間領出罐數,目前庫存,安全庫存,最近領藥日期\n';
@@ -2670,6 +2740,7 @@ function exportPeriodDepletedCSV() {
 }
 
 function exportPeriodBothCSV() {
+ if (!requireCsvPermission()) return;
  const { startD, endD, orderedList, depletedList } = getPeriodReportData();
  if (!orderedList.length && !depletedList.length) { showToast('此期間沒有叫的藥或用完的藥紀錄可匯出'); return; }
  let csv = '\uFEFF類別,統計起日,統計迄日,藥品名,廠牌,儲位,區間異動罐數,目前庫存,安全庫存,最近異動日期\n';
@@ -2832,18 +2903,28 @@ function renderLogs() {
  loadEmailSettingsUI();
  const el = document.getElementById('txList');
  if (!state.transactions.length) { el.innerHTML = '尚無異動紀錄'; return; }
- el.innerHTML = state.transactions.slice(0, 50).map(t => `
- <div style="padding:8px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between;">
+ el.innerHTML = state.transactions.slice(0, 50).map(t => {
+ const isIn = t.type === 'IN';
+ const isEdit = t.type === 'EDIT';
+ const tagText = isIn ? '➕ 進貨' : (isEdit ? '✏️ 改庫存/參數' : '➖ 扣除');
+ const actorLabel = t.actorName ? `更改人：<strong>${t.actorName}</strong>${t.actorRole ? `（${t.actorRole}）` : ''}` : '更改人：未紀錄';
+ const deltaVal = isEdit ? (typeof t.delta === 'number' ? t.delta : 0) : (isIn ? t.qty : -t.qty);
+ const qtyBadge = deltaVal > 0 ? `+${deltaVal}` : (deltaVal < 0 ? `${deltaVal}` : `庫存 ${t.remainingStock ?? ''}`);
+ const badgeColor = deltaVal > 0 ? '#059669' : (deltaVal < 0 ? '#dc2626' : '#0369a1');
+ return `
+ <div style="padding:8px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; gap:8px;">
  <div>
- <strong>${t.type === 'IN' ? '➕ 進貨' : '➖ 扣除'} ${t.drugName}</strong> (${t.brand})
- <div style="font-size:11px; color:var(--muted);">${t.time} · 儲位 ${t.location} · 效期 ${t.expiry}</div>
+ <strong>${tagText} ${t.drugName}</strong> (${t.brand})
+ <div style="font-size:11px; color:var(--primary-dark); margin-top:2px;">${actorLabel}</div>
+ <div style="font-size:11px; color:var(--muted);">${t.time} · 儲位 ${t.location} · 效期 ${t.expiry} · 餘量 ${t.remainingStock ?? '-'}</div>
  </div>
- <div style="font-weight:800; color:${t.type === 'IN' ? '#059669' : '#dc2626'}">${t.type === 'IN' ? '+' : '-'}${t.qty}</div>
- </div>
- `).join('');
+ <div style="font-weight:800; color:${badgeColor}; white-space:nowrap;">${qtyBadge}</div>
+ </div>`;
+ }).join('');
 }
 
 function exportCSV() {
+ if (!requireCsvPermission()) return;
  let csv = '\uFEFF藥品名,單複方,儲位,目前庫存,安全庫存,缺貨數,最早有效日期,科達牌價,正揚牌價,天一牌價,勝昌牌價,港香蘭牌價\n';
  state.drugs.forEach(d => {
  const need = Math.max(0, d.safetyStock - d.stock);
@@ -2855,6 +2936,7 @@ function exportCSV() {
 }
 
 function exportJSON() {
+ if (!requireUnlock()) return;
  downloadFile(JSON.stringify(state, null, 2), '中藥庫存備份_v4.json', 'application/json');
 }
 
@@ -3394,20 +3476,78 @@ function saveNewBarcodeMapping() {
  }
 }
 
-// --- CLINIC PASSCODE LOCK ---
-let isUnlocked = localStorage.getItem(PASSCODE_AUTH_KEY) === CLINIC_PASSCODE;
+// --- CLINIC PASSCODE LOCK & ROLE PERMISSIONS ---
+function getPasscodeEntry(code) {
+ if (!code) return null;
+ if (CLINIC_PASSCODES && Object.prototype.hasOwnProperty.call(CLINIC_PASSCODES, code)) {
+ const entry = CLINIC_PASSCODES[code];
+ if (typeof entry === 'string') return { name: entry, role: 'admin' };
+ return { name: entry.name || '已授權人員', role: entry.role || 'admin' };
+ }
+ return null;
+}
+
+const _savedCode = localStorage.getItem(PASSCODE_AUTH_KEY) || '';
+const _matchedEntry = getPasscodeEntry(_savedCode);
+let isUnlocked = Boolean(_matchedEntry);
+let currentPasscodeUser = _matchedEntry ? _matchedEntry.name : '';
+let currentPasscodeRole = _matchedEntry ? _matchedEntry.role : '';
+if (!isUnlocked && _savedCode) {
+ localStorage.removeItem(PASSCODE_AUTH_KEY);
+ localStorage.removeItem(PASSCODE_USER_KEY);
+ localStorage.removeItem(PASSCODE_ROLE_KEY);
+}
+
+function applyAuthGateState() {
+ const loggedIn = Boolean(isUnlocked && currentPasscodeUser);
+ if (loggedIn) {
+ document.body.classList.remove('logged-out');
+ } else {
+ document.body.classList.add('logged-out');
+ const gInp = document.getElementById('gatePasscodeInput');
+ if (gInp) setTimeout(() => gInp.focus(), 120);
+ }
+}
+
+function getRoleLabel(role) {
+ if (role === 'admin') return '全部權限';
+ if (role === 'csv_only') return '僅下載 CSV 權限';
+ return '未授權';
+}
+
+function hasAdminPermission() {
+ return Boolean(isUnlocked && currentPasscodeRole === 'admin');
+}
+
+function hasCsvPermission() {
+ return Boolean(isUnlocked && (currentPasscodeRole === 'admin' || currentPasscodeRole === 'csv_only'));
+}
+
+function getActorIdentity() {
+ const name = currentPasscodeUser || localStorage.getItem(PASSCODE_USER_KEY) || '未登入人員';
+ const roleText = getRoleLabel(currentPasscodeRole || localStorage.getItem(PASSCODE_ROLE_KEY) || '');
+ return roleText ? `${name}（${roleText}）` : name;
+}
 
 function updateLockUI() {
+ applyAuthGateState();
  const badge = document.getElementById('lockBadge');
  if (badge) {
  badge.className = 'lock-badge' + (isUnlocked ? ' unlocked' : '');
- badge.textContent = isUnlocked ? '🔓 已解鎖' : '🔒 唯讀';
+ badge.textContent = isUnlocked ? (`👤 ${currentPasscodeUser}（${currentPasscodeRole === 'csv_only' ? '僅CSV' : '全權限'}）`) : '🔒 未登入';
  }
 }
 
 function openPasscodeModal() {
  document.getElementById('passcodeLockedView').style.display = isUnlocked ? 'none' : 'block';
- document.getElementById('passcodeUnlockedView').style.display = isUnlocked ? 'block' : 'none';
+ const uView = document.getElementById('passcodeUnlockedView');
+ if (uView) {
+ uView.style.display = isUnlocked ? 'block' : 'none';
+ const uText = uView.querySelector('p');
+ if (uText && isUnlocked) {
+ uText.innerHTML = `✅ 目前登入身分：<strong>${currentPasscodeUser}</strong> <span class="role-pill ${currentPasscodeRole}">${getRoleLabel(currentPasscodeRole)}</span>`;
+ }
+ }
  const inp = document.getElementById('passcodeInput');
  if (inp) inp.value = '';
  document.getElementById('passcodeModal').classList.add('open');
@@ -3418,14 +3558,39 @@ function closePasscodeModal() {
  document.getElementById('passcodeModal').classList.remove('open');
 }
 
-function verifyPasscode() {
- const val = (document.getElementById('passcodeInput').value || '').trim();
- if (val === CLINIC_PASSCODE) {
+function completeLoginWithEntry(val, entry) {
  isUnlocked = true;
- localStorage.setItem(PASSCODE_AUTH_KEY, CLINIC_PASSCODE);
+ currentPasscodeUser = entry.name;
+ currentPasscodeRole = entry.role;
+ localStorage.setItem(PASSCODE_AUTH_KEY, val);
+ localStorage.setItem(PASSCODE_USER_KEY, entry.name);
+ localStorage.setItem(PASSCODE_ROLE_KEY, entry.role);
  updateLockUI();
  closePasscodeModal();
- showToast('🔓 通行碼正確，已解鎖修改權限！');
+ let savedTab = 'scan';
+ try { savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan'; } catch (e) {}
+ switchTab(savedTab);
+ showToast(`🔓 已以「${entry.name}」身分登入（${getRoleLabel(entry.role)}）`);
+}
+
+function verifyGatePasscode() {
+ const inp = document.getElementById('gatePasscodeInput');
+ const val = (inp ? inp.value : '').trim();
+ const entry = getPasscodeEntry(val);
+ if (entry) {
+ if (inp) inp.value = '';
+ completeLoginWithEntry(val, entry);
+ } else {
+ showToast('❌ 通行碼錯誤，請重新輸入');
+ if (inp) { inp.value = ''; inp.focus(); }
+ }
+}
+
+function verifyPasscode() {
+ const val = (document.getElementById('passcodeInput').value || '').trim();
+ const entry = getPasscodeEntry(val);
+ if (entry) {
+ completeLoginWithEntry(val, entry);
  } else {
  showToast('❌ 通行碼錯誤，請重新輸入');
  const inp = document.getElementById('passcodeInput');
@@ -3435,16 +3600,37 @@ function verifyPasscode() {
 
 function lockDevice() {
  isUnlocked = false;
+ currentPasscodeUser = '';
+ currentPasscodeRole = '';
  localStorage.removeItem(PASSCODE_AUTH_KEY);
+ localStorage.removeItem(PASSCODE_USER_KEY);
+ localStorage.removeItem(PASSCODE_ROLE_KEY);
  updateLockUI();
  closePasscodeModal();
- showToast('🔒 已切換回唯讀模式');
+ const gInp = document.getElementById('gatePasscodeInput');
+ if (gInp) gInp.value = '';
+ showToast('🔒 已登出並返回登入畫面');
 }
 
 function requireUnlock() {
- if (isUnlocked) return true;
- showToast('🔒 請先輸入診所通行碼解鎖修改權限');
- openPasscodeModal();
+ if (hasAdminPermission()) return true;
+ if (!isUnlocked) {
+ applyAuthGateState();
+ showToast('🔒 請先輸入通行碼登入');
+ return false;
+ }
+ showToast(`⚠️ 目前身分為「${currentPasscodeUser}（${getRoleLabel(currentPasscodeRole)}）」，無此操作權限`);
+ return false;
+}
+
+function requireCsvPermission() {
+ if (hasCsvPermission()) return true;
+ if (!isUnlocked) {
+ applyAuthGateState();
+ showToast('🔒 請先輸入通行碼登入');
+ return false;
+ }
+ showToast(`⚠️ 目前身分為「${currentPasscodeUser}（${getRoleLabel(currentPasscodeRole)}）」，無下載 CSV 權限`);
  return false;
 }
 
