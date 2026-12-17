@@ -2478,7 +2478,6 @@ function renderLogs() {
  renderPeriodReport();
  loadEmailSettingsUI();
  const el = document.getElementById('txList');
- const el = document.getElementById('txList');
  if (!state.transactions.length) { el.innerHTML = '尚無異動紀錄'; return; }
  el.innerHTML = state.transactions.slice(0, 50).map(t => `
  <div style="padding:8px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between;">
