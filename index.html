@@ -442,6 +442,7 @@
  <select id="snapshotDateSelect" onchange="renderSnapshotDetail()" style="padding:7px 8px; font-size:13px; flex:1;">
  <option value="">尚未建立每日快照</option>
  </select>
+ <button type="button" class="btn btn-sm" style="background:#059669;" onclick="exportSnapshotCSV()">📥 下載當日 CSV</button>
  </div>
  <div id="snapshotDetailBox" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px; color:var(--muted);">
  系統會在每日首次開啟時自動留存當日庫存快照（最多保留 30 天），方便隨時回溯。
@@ -2231,6 +2232,30 @@ function renderSnapshotDetail() {
  <div style="font-size:11px; font-weight:700; color:var(--primary-dark); margin-bottom:4px;">有庫存藥品明細（共 ${nonZeroDrugs.length} 項，顯示前 ${Math.min(nonZeroDrugs.length, 25)} 項）：</div>
  <div class="brand-pills">${topBreakdown || '<span style="color:var(--muted);">目前無庫存品項</span>'}</div>
  `;
+}
+
+function exportSnapshotCSV() {
+ const sel = document.getElementById('snapshotDateSelect');
+ const targetDate = sel ? sel.value : '';
+ if (!targetDate) { showToast('請先選擇要下載的快照日期'); return; }
+ const snap = (state.dailySnapshots || []).find(s => s.date === targetDate);
+ if (!snap || !Array.isArray(snap.drugs)) { showToast('找不到該日期的庫存快照資料'); return; }
+
+ let csv = '\uFEFF快照日期,藥品名,儲位,當日庫存,安全庫存,缺貨數,狀態,各廠牌庫存明細\n';
+ snap.drugs.forEach(d => {
+ const stock = parseInt(d.stock) || 0;
+ const safety = parseInt(d.safetyStock) || 0;
+ const shortage = Math.max(0, safety - stock);
+ const status = stock === 0 ? '零庫存' : (stock < safety ? '缺貨' : '正常');
+ const bDetail = (d.brands && Object.keys(d.brands).length)
+ ? Object.entries(d.brands).map(([k, v]) => `${k} ${v}罐`).join('、')
+ : '';
+ csv += [snap.date, d.name || '', d.location || '', stock, safety, shortage, status, bDetail].map(csvCell).join(',') + '\n';
+ });
+
+ const ymd = snap.date.replace(/-/g, '');
+ downloadFile(csv, `每日庫存快照_${ymd}.csv`, 'text/csv;charset=utf-8;');
+ showToast(`📥 已下載 ${snap.date} 庫存快照 CSV（共 ${snap.drugs.length} 項）`);
 }
 
 function initPeriodInputsIfEmpty() {
