@@ -6,7 +6,7 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
- <title>中藥庫存管理 PWA v5.3（Firebase 同步＋通行碼＋衛署字號＋別名防呆）</title>
+ <title>中藥庫存管理 PWA v5.4（Firebase 同步＋庫存掃碼查詢＋參數編輯）</title>
  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -254,6 +254,13 @@
  }
  .similar-box.alias-hit .similar-btn { border-color: #059669; color: #065f46; }
  .similar-btn:active { background: #fef3c7; }
+ #invReader { width: 100%; border-radius: 12px; overflow: hidden; background: #000; min-height: 180px; display: none; margin-top: 8px; }
+ .drug-item.clickable { cursor: pointer; transition: background 0.12s; border-radius: 8px; padding: 11px 6px; margin: 0 -6px; }
+ .drug-item.clickable:active { background: #f0fdfa; }
+ .brand-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+ .pill-bqty { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 11px; padding: 1px 6px; border-radius: 99px; font-weight: 600; }
+ .batch-row { display: grid; grid-template-columns: 82px 1fr 64px 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
+ .batch-row input, .batch-row select { padding: 6px 8px; font-size: 13px; }
  </style>
 </head>
 <body>
@@ -350,10 +357,12 @@
 
  <div class="card">
  <div style="display:flex; gap:6px;">
- <input id="searchInput" type="text" placeholder="輸入藥品名、注音（如 ㄅㄏㄊ）、儲位（A105）、科別..." oninput="renderInventory()" onkeydown="if(event.key==='Enter') renderInventory()" />
- <button class="btn btn-sm" onclick="renderInventory()">🔍 搜尋</button>
- <button class="btn btn-ghost btn-sm" onclick="clearSearch()">✕ 清除</button>
+ <input id="searchInput" type="text" placeholder="輸入藥名、別名、注音、儲位、或掃碼..." oninput="renderInventory()" onkeydown="if(event.key==='Enter') handleInvSearchInput()" />
+ <button id="btnInvScan" class="btn btn-sm" onclick="toggleInvScanner()" title="掃描藥罐條碼或 QR Code 查詢庫存">📷 掃碼</button>
+ <button class="btn btn-ghost btn-sm" onclick="clearSearch()">✕</button>
  </div>
+ <div id="invReader"></div>
+ <div id="invScanBanner" style="display:none; margin-top:8px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:10px; padding:8px 10px; font-size:12px; color:#065f46;"></div>
 
  <div class="toolbar-row">
  <span class="toolbar-label">篩選：</span>
@@ -666,6 +675,101 @@
 
  <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
  <button class="btn btn-block" style="padding:12px; font-size:15px;" onclick="saveNewBarcodeMapping()">✅ 建立資料庫並帶入掃描</button>
+ </div>
+ </div>
+</div>
+
+<!-- DRUG DETAIL & EDIT MODAL -->
+<div id="drugEditModal" class="modal-backdrop">
+ <div class="modal" style="max-width:600px;">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+ <h2 id="deTitle">✏️ 藥品詳情與參數設定</h2>
+ <button class="btn btn-outline btn-sm" onclick="closeDrugEditModal()">關閉</button>
+ </div>
+ <div class="modal-body">
+ <!-- Per-brand stock summary -->
+ <div id="deBrandSummary" style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:10px; margin-bottom:10px; font-size:12px; color:#115e59;"></div>
+
+ <div style="display:grid; grid-template-columns:2fr 1fr; gap:8px; margin-bottom:8px;">
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">藥品名稱</label>
+ <input id="de-name" type="text" />
+ </div>
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">單複方</label>
+ <select id="de-type">
+ <option value="複">複方</option>
+ <option value="單">單方</option>
+ <option value="膠囊/錠劑">膠囊/錠劑</option>
+ </select>
+ </div>
+ </div>
+
+ <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">儲位</label>
+ <input id="de-loc" type="text" placeholder="如 A105" />
+ </div>
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">目前總庫存（罐）</label>
+ <input id="de-stock" type="number" min="0" />
+ </div>
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">安全庫存（罐）</label>
+ <input id="de-safety" type="number" min="0" />
+ </div>
+ </div>
+
+ <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">注音縮寫</label>
+ <input id="de-zhuyin" type="text" placeholder="如 ㄅㄏㄊ" />
+ </div>
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">分類</label>
+ <input id="de-cat" type="text" placeholder="如 補益劑" />
+ </div>
+ <div>
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">常用科別</label>
+ <input id="de-dept" type="text" placeholder="如 腸胃" />
+ </div>
+ </div>
+
+ <div style="margin-bottom:10px;">
+ <label style="font-size:11px; font-weight:700; color:var(--muted);">別名（多組以頓號或逗號分隔）</label>
+ <input id="de-aliases" type="text" placeholder="如 雞內金、紅棗" style="font-size:13px;" />
+ </div>
+
+ <!-- Batches / Per-brand breakdown -->
+ <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+ <span style="font-size:12px; font-weight:800; color:var(--primary);">🏭 各廠牌庫存與效期明細</span>
+ <div style="display:flex; gap:4px;">
+ <button type="button" class="btn btn-ghost btn-xs" onclick="syncStockFromBatches()">🔄 依明細重算總庫存</button>
+ <button type="button" class="btn btn-xs" onclick="addDeBatchRow()">＋ 新增廠牌批號</button>
+ </div>
+ </div>
+ <div style="display:grid; grid-template-columns:82px 1fr 64px 32px; gap:6px; font-size:11px; color:var(--muted); margin-bottom:4px; padding:0 2px;">
+ <span>廠牌</span><span>有效日期</span><span>罐數</span><span></span>
+ </div>
+ <div id="deBatchesContainer"></div>
+ </div>
+
+ <!-- 5-vendor prices -->
+ <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:10px; margin-bottom:6px;">
+ <div style="font-size:12px; font-weight:800; color:#92400e; margin-bottom:6px;">💰 五廠牌價設定（元／罐，留空表示未建價）</div>
+ <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:6px;">
+ <div><label style="font-size:11px; display:block; text-align:center;">科達</label><input id="de-p-科達" type="number" style="padding:6px 4px; font-size:13px; text-align:center;" /></div>
+ <div><label style="font-size:11px; display:block; text-align:center;">正揚</label><input id="de-p-正揚" type="number" style="padding:6px 4px; font-size:13px; text-align:center;" /></div>
+ <div><label style="font-size:11px; display:block; text-align:center;">天一</label><input id="de-p-天一" type="number" style="padding:6px 4px; font-size:13px; text-align:center;" /></div>
+ <div><label style="font-size:11px; display:block; text-align:center;">勝昌</label><input id="de-p-勝昌" type="number" style="padding:6px 4px; font-size:13px; text-align:center;" /></div>
+ <div><label style="font-size:11px; display:block; text-align:center;">港香蘭</label><input id="de-p-港香蘭" type="number" style="padding:6px 4px; font-size:13px; text-align:center;" /></div>
+ </div>
+ </div>
+ </div>
+
+ <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; gap:8px;">
+ <button class="btn btn-block" style="padding:12px; font-size:15px;" onclick="saveDrugEdit()">✅ 儲存所有參數變更</button>
  </div>
  </div>
 </div>
@@ -1062,7 +1166,12 @@ function saveExpiryFromModal() {
 }
 
 // --- INVENTORY FILTER, SEARCH & SORT ---
-function clearSearch() { document.getElementById('searchInput').value = ''; renderInventory(); }
+function clearSearch() {
+ document.getElementById('searchInput').value = '';
+ const b = document.getElementById('invScanBanner');
+ if (b) b.style.display = 'none';
+ renderInventory();
+}
 function quickFilterAndSort(flt, srt) {
  setFilter(flt, false); currentSort = srt; sortAsc = (srt === 'shortage') ? false : true;
  updateSortButtons(); renderInventory();
@@ -1155,11 +1264,12 @@ function renderInventory() {
  }
  const lowV = getLowestVendor(d);
  const priceHint = lowV.vendor ? `<span style="color:#047857; font-weight:600;">最低 ${lowV.vendor} $${lowV.price}</span>` : '';
+ const brandHtml = renderBrandBreakdownPills(d);
  return `
- <div class="drug-item">
+ <div class="drug-item clickable" onclick="openDrugEditModal('${d.id}')">
  <div style="min-width:0; flex:1;">
  <div class="drug-title">
- <span>${d.name}</span>
+ <span style="color:var(--primary-dark); text-decoration:underline; text-decoration-color:rgba(15,118,110,0.3);">${d.name}</span>
  ${d.location ? `<span class="pill pill-loc">${d.location}</span>` : ''}
  ${isLow ? `<span class="pill pill-low">缺 ${shortage} 罐</span>` : `<span class="pill pill-ok">正常</span>`}
  </div>
@@ -1170,13 +1280,307 @@ function renderInventory() {
  ${expBadge}
  ${priceHint}
  </div>
+ ${brandHtml}
  </div>
  <div class="stock-box">
  <div class="stock-num" style="color:${isLow ? 'var(--danger)' : 'var(--text)'}">${d.stock}</div>
- <div class="stock-sub">安全量 ${d.safetyStock}</div>
+ <div class="stock-sub">安全量 ${d.safetyStock} · ✏️</div>
  </div>
  </div>`;
  }).join('');
+}
+
+// --- INVENTORY SCANNER (13~15 DIGIT CODE) & PER-BRAND BREAKDOWN ---
+let invQrCode = null;
+let invCamRunning = false;
+let editingDrugId = null;
+const ALL_BRAND_OPTIONS = ['科達', '正揚', '港香蘭', '勝昌', '順天堂', '天一', '仙豐', '天明', '莊松榮', '晉安', '濟生', '國科', '其他'];
+
+function getBrandStockSummary(drug) {
+ const map = {};
+ let batchSum = 0;
+ (drug.batches || []).forEach(b => {
+ const q = parseInt(b.qty) || 0;
+ if (q <= 0) return;
+ const br = b.brand || '未指定';
+ map[br] = (map[br] || 0) + q;
+ batchSum += q;
+ });
+ const unassigned = Math.max(0, (parseInt(drug.stock) || 0) - batchSum);
+ return { map, batchSum, unassigned };
+}
+
+function renderBrandBreakdownPills(drug) {
+ const { map, unassigned } = getBrandStockSummary(drug);
+ const entries = Object.entries(map);
+ if (!entries.length && !(drug.brands && drug.brands.length)) return '';
+ let pills = entries.map(([br, q]) => `<span class="pill-bqty">${br} ${q}罐</span>`);
+ if (unassigned > 0) {
+ if (entries.length) {
+ pills.push(`<span class="pill-bqty" style="background:#fffbeb; border-color:#fde68a; color:#92400e;">未分廠 ${unassigned}罐</span>`);
+ } else if (drug.brands && drug.brands.length === 1) {
+ pills.push(`<span class="pill-bqty">${drug.brands[0]} ${unassigned}罐</span>`);
+ } else if (drug.brands && drug.brands.length > 1) {
+ pills.push(`<span class="pill-bqty" style="color:var(--muted);">廠牌：${drug.brands.join('、')}（未分廠 ${unassigned}罐）</span>`);
+ }
+ } else if (!entries.length && drug.brands && drug.brands.length) {
+ pills.push(`<span class="pill-bqty" style="color:var(--muted);">建檔廠牌：${drug.brands.join('、')}</span>`);
+ }
+ return pills.length ? `<div class="brand-pills">${pills.join('')}</div>` : '';
+}
+
+function extractIntlCode(raw) {
+ raw = (raw || '').trim();
+ if (!raw) return { code15: '', code13: '' };
+ // 1. 順天堂 QR：13碼開頭
+ const st = raw.match(/^(\d{13,15})/);
+ if (st) {
+ const full = st[1];
+ return { code15: full.slice(0, 15), code13: full.slice(0, 13) };
+ }
+ // 2. 逗號分隔（港香蘭 / 天明）
+ if (raw.includes(',')) {
+ const parts = raw.split(',').map(s => s.trim());
+ for (const p of parts) {
+ const d = p.replace(/\D/g, '');
+ if (d.length >= 13) return { code15: d.slice(0, 15), code13: d.slice(0, 13) };
+ }
+ }
+ // 3. 管線分隔（科達）
+ if (raw.includes('|')) {
+ const d = raw.split('|')[0].replace(/\D/g, '');
+ if (d.length >= 13) return { code15: d.slice(0, 15), code13: d.slice(0, 13) };
+ }
+ // 4. 一般字串取連續 13~15 碼數字
+ const m = raw.match(/\d{13,15}/);
+ if (m) return { code15: m[0].slice(0, 15), code13: m[0].slice(0, 13) };
+ const digits = raw.replace(/\D/g, '');
+ return { code15: digits.slice(0, 15), code13: digits.slice(0, 13) };
+}
+
+async function toggleInvScanner() {
+ const readerEl = document.getElementById('invReader');
+ const btn = document.getElementById('btnInvScan');
+ if (invCamRunning) {
+ if (invQrCode) await invQrCode.stop();
+ invCamRunning = false;
+ readerEl.style.display = 'none';
+ btn.textContent = '📷 掃碼';
+ return;
+ }
+ readerEl.style.display = 'block';
+ btn.textContent = '⏹ 關閉';
+ try {
+ invQrCode = new Html5Qrcode('invReader');
+ await invQrCode.start(
+ { facingMode: 'environment' },
+ { fps: 10, qrbox: { width: 240, height: 140 } },
+ (decodedText) => {
+ toggleInvScanner();
+ handleInvScan(decodedText);
+ }
+ );
+ invCamRunning = true;
+ } catch (err) {
+ showToast('無法開啟鏡頭（需在 HTTPS 網址下使用）');
+ readerEl.style.display = 'none';
+ btn.textContent = '📷 掃碼';
+ }
+}
+
+function handleInvSearchInput() {
+ const val = (document.getElementById('searchInput').value || '').trim();
+ if (/\d{13,15}/.test(val)) {
+ handleInvScan(val);
+ } else {
+ renderInventory();
+ }
+}
+
+function handleInvScan(raw) {
+ const { code15, code13 } = extractIntlCode(raw);
+ const banner = document.getElementById('invScanBanner');
+ const mapping = state.barcodes[code15] || state.barcodes[code13];
+
+ if (!mapping) {
+ banner.style.display = 'block';
+ banner.style.background = '#fef3c7';
+ banner.style.borderColor = '#fde68a';
+ banner.style.color = '#92400e';
+ banner.innerHTML = `⚠️ 掃到國際碼 <strong>${code15 || raw}</strong>，但資料庫尚未建檔。<button class="btn btn-xs" style="margin-left:6px;" onclick="openRegisterModal({raw:'${raw.replace(/'/g, "\\'")}', ean:'${code13 || code15}'})">➕ 立即建檔</button>`;
+ showToast('查無此條碼：' + (code15 || raw));
+ return;
+ }
+
+ const drug = state.drugs.find(d => d.name === mapping.drugName);
+ document.getElementById('searchInput').value = mapping.drugName;
+ setFilter('all', false);
+ renderInventory();
+
+ banner.style.display = 'block';
+ banner.style.background = '#ecfdf5';
+ banner.style.borderColor = '#6ee7b7';
+ banner.style.color = '#065f46';
+
+ if (drug) {
+ const { map, unassigned } = getBrandStockSummary(drug);
+ const parts = Object.entries(map).map(([br, q]) => `${br} <strong>${q}</strong> 罐`);
+ if (unassigned > 0) parts.push(`未分廠 <strong>${unassigned}</strong> 罐`);
+ const breakdown = parts.length ? parts.join('、') : `總庫存 ${drug.stock} 罐`;
+ banner.innerHTML = `
+ <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+ <div>
+ ✅ 國際碼 <code>${code15}</code> → <strong>${drug.name}</strong>（總庫存 <strong>${drug.stock}</strong> 罐）
+ <div style="margin-top:3px;">各家明細：${breakdown}</div>
+ </div>
+ <button class="btn btn-xs" onclick="openDrugEditModal('${drug.id}')">✏️ 編輯參數</button>
+ </div>`;
+ showToast(`已查到：${drug.name}（總庫存 ${drug.stock} 罐）`);
+ } else {
+ banner.innerHTML = `✅ 國際碼 <code>${code15}</code> → 【${mapping.brand}】${mapping.drugName}`;
+ }
+}
+
+// --- DRUG DETAIL & PARAMETER EDITOR MODAL ---
+function openDrugEditModal(drugId) {
+ const drug = state.drugs.find(d => d.id === drugId);
+ if (!drug) return;
+ editingDrugId = drugId;
+ document.getElementById('deTitle').textContent = `✏️ ${drug.name} — 參數與分廠庫存`;
+ document.getElementById('de-name').value = drug.name || '';
+ document.getElementById('de-type').value = drug.type || '複';
+ document.getElementById('de-loc').value = drug.location || '';
+ document.getElementById('de-stock').value = drug.stock ?? 0;
+ document.getElementById('de-safety').value = drug.safetyStock ?? 0;
+ document.getElementById('de-zhuyin').value = drug.zhuyin || '';
+ document.getElementById('de-cat').value = drug.category || '';
+ document.getElementById('de-dept').value = drug.dept || '';
+ document.getElementById('de-aliases').value = (drug.aliases || []).join('、');
+
+ VENDORS.forEach(v => {
+ const inp = document.getElementById('de-p-' + v);
+ if (inp) inp.value = (drug.prices && drug.prices[v] !== undefined) ? drug.prices[v] : '';
+ });
+
+ // Brand summary banner
+ const { map, unassigned } = getBrandStockSummary(drug);
+ const sumParts = Object.entries(map).map(([br, q]) => `<strong>${br}</strong> ${q} 罐`);
+ if (unassigned > 0) sumParts.push(`<strong>未分廠</strong> ${unassigned} 罐`);
+ const brandCodes = Object.entries(state.barcodes || {})
+ .filter(([, info]) => info.drugName === drug.name)
+ .map(([code, info]) => `${info.brand}(${code})`);
+ document.getElementById('deBrandSummary').innerHTML = `
+ <div><strong>📦 各家庫存統計：</strong>${sumParts.length ? sumParts.join(' · ') : '目前 0 罐'}（總計 <strong>${drug.stock}</strong> 罐）</div>
+ ${brandCodes.length ? `<div style="margin-top:4px; font-size:11px; color:#0f766e;">已綁定條碼：${brandCodes.slice(0, 6).join('、')}${brandCodes.length > 6 ? ' 等' : ''}</div>` : ''}
+ `;
+
+ // Populate batch rows
+ const cont = document.getElementById('deBatchesContainer');
+ cont.innerHTML = '';
+ const batches = drug.batches || [];
+ if (batches.length) {
+ batches.forEach(b => addDeBatchRow(b.brand, b.expiry, b.qty, b.lot));
+ } else {
+ cont.innerHTML = '<div class="de-empty-hint" style="font-size:12px; color:var(--muted); padding:6px 0;">尚無分廠批號明細，點右上角「＋ 新增廠牌批號」即可建立各家罐數與效期。</div>';
+ }
+
+ document.getElementById('drugEditModal').classList.add('open');
+}
+
+function closeDrugEditModal() {
+ document.getElementById('drugEditModal').classList.remove('open');
+ editingDrugId = null;
+}
+
+function addDeBatchRow(brand = '科達', expiry = '', qty = 1, lot = '') {
+ const cont = document.getElementById('deBatchesContainer');
+ const emptyHint = cont.querySelector('.de-empty-hint');
+ if (emptyHint) emptyHint.remove();
+
+ const opts = ALL_BRAND_OPTIONS.includes(brand) ? ALL_BRAND_OPTIONS : [brand, ...ALL_BRAND_OPTIONS];
+ const row = document.createElement('div');
+ row.className = 'batch-row';
+ row.dataset.lot = lot || '';
+ row.innerHTML = `
+ <select class="de-b-brand">
+ ${opts.map(b => `<option value="${b}" ${b === brand ? 'selected' : ''}>${b}</option>`).join('')}
+ </select>
+ <input type="date" class="de-b-exp" value="${expiry || ''}" />
+ <input type="number" class="de-b-qty" min="0" value="${qty ?? 1}" style="text-align:center; font-weight:700;" />
+ <button type="button" class="btn btn-danger btn-xs" onclick="this.parentElement.remove()">✕</button>
+ `;
+ cont.appendChild(row);
+}
+
+function syncStockFromBatches() {
+ const rows = document.querySelectorAll('#deBatchesContainer .batch-row');
+ let sum = 0;
+ rows.forEach(r => { sum += Math.max(0, parseInt(r.querySelector('.de-b-qty').value) || 0); });
+ document.getElementById('de-stock').value = sum;
+ showToast(`🔄 已依明細加總更新總庫存為 ${sum} 罐`);
+}
+
+function saveDrugEdit() {
+ if (!requireUnlock()) return;
+ const drug = state.drugs.find(d => d.id === editingDrugId);
+ if (!drug) return;
+
+ const oldName = drug.name;
+ const newName = (document.getElementById('de-name').value || '').trim();
+ if (!newName) { showToast('藥品名稱不能為空'); return; }
+
+ // If renamed, update barcode & license pointers
+ if (newName !== oldName) {
+ Object.values(state.barcodes || {}).forEach(info => {
+ if (info.drugName === oldName) info.drugName = newName;
+ });
+ Object.values(state.licenses || {}).forEach(info => {
+ if (info.drugName === oldName) info.drugName = newName;
+ });
+ }
+
+ drug.name = newName;
+ drug.type = document.getElementById('de-type').value;
+ drug.location = (document.getElementById('de-loc').value || '').trim().toUpperCase();
+ drug.stock = Math.max(0, parseInt(document.getElementById('de-stock').value) || 0);
+ drug.safetyStock = Math.max(0, parseInt(document.getElementById('de-safety').value) || 0);
+ drug.zhuyin = (document.getElementById('de-zhuyin').value || '').trim();
+ drug.category = (document.getElementById('de-cat').value || '').trim();
+ drug.dept = (document.getElementById('de-dept').value || '').trim();
+ drug.aliases = (document.getElementById('de-aliases').value || '')
+ .split(/[,，、]/)
+ .map(s => s.trim())
+ .filter(s => s && s !== newName);
+
+ // Save batches
+ const newBatches = [];
+ const brandSet = new Set(drug.brands || []);
+ document.querySelectorAll('#deBatchesContainer .batch-row').forEach(r => {
+ const br = r.querySelector('.de-b-brand').value;
+ const exp = r.querySelector('.de-b-exp').value || '';
+ const q = Math.max(0, parseInt(r.querySelector('.de-b-qty').value) || 0);
+ const lot = r.dataset.lot || '';
+ if (q > 0) {
+ newBatches.push({ brand: br, expiry: exp, qty: q, lot });
+ brandSet.add(br);
+ }
+ });
+ newBatches.sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999'));
+ drug.batches = newBatches;
+ drug.brands = Array.from(brandSet);
+
+ // Save 5-vendor prices
+ if (!drug.prices) drug.prices = {};
+ VENDORS.forEach(v => {
+ const val = (document.getElementById('de-p-' + v)?.value || '').trim();
+ if (val === '') delete drug.prices[v];
+ else drug.prices[v] = Math.max(0, parseInt(val) || 0);
+ });
+
+ saveState();
+ closeDrugEditModal();
+ renderInventory();
+ showToast(`✅ 已更新「${drug.name}」的所有參數！`);
 }
 
 // --- 5-VENDOR COMPARISON ORDER MODAL ---
