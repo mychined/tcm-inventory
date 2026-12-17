@@ -259,8 +259,8 @@
  .drug-item.clickable:active { background: #f0fdfa; }
  .brand-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
  .pill-bqty { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; font-size: 11px; padding: 1px 6px; border-radius: 99px; font-weight: 600; }
- .batch-row { display: grid; grid-template-columns: 82px 1fr 64px 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
- .batch-row input, .batch-row select { padding: 6px 8px; font-size: 13px; }
+ .batch-row { display: grid; grid-template-columns: 80px 1fr 56px 54px 30px; gap: 5px; align-items: center; margin-bottom: 6px; }
+ .batch-row input, .batch-row select { padding: 6px 6px; font-size: 13px; }
  body.logged-out > :not(#authGateScreen):not(#toast) { display: none !important; }
  #authGateScreen {
  display: none; position: fixed; inset: 0; z-index: 95;
@@ -886,8 +886,8 @@
  <button type="button" class="btn btn-xs" onclick="addDeBatchRow()">＋ 新增廠牌批號</button>
  </div>
  </div>
- <div style="display:grid; grid-template-columns:82px 1fr 64px 32px; gap:6px; font-size:11px; color:var(--muted); margin-bottom:4px; padding:0 2px;">
- <span>廠牌</span><span>有效日期</span><span>罐數</span><span></span>
+ <div style="display:grid; grid-template-columns:80px 1fr 56px 54px 30px; gap:5px; font-size:11px; color:var(--muted); margin-bottom:4px; padding:0 2px; text-align:center;">
+ <span style="text-align:left;">廠牌</span><span>有效日期</span><span>罐數</span><span>扣1</span><span></span>
  </div>
  <div id="deBatchesContainer"></div>
  </div>
@@ -1735,9 +1735,82 @@ function addDeBatchRow(brand = '科達', expiry = '', qty = 1, lot = '') {
  </select>
  <input type="date" class="de-b-exp" value="${expiry || ''}" />
  <input type="number" class="de-b-qty" min="0" value="${qty ?? 1}" style="text-align:center; font-weight:700;" />
- <button type="button" class="btn btn-danger btn-xs" onclick="this.parentElement.remove()">✕</button>
+ <button type="button" class="btn btn-danger btn-xs" style="padding:5px 6px;" onclick="deductSingleBatchRow(this)" title="此批號庫存扣 1 罐並留紀錄">-1</button>
+ <button type="button" class="btn btn-ghost btn-xs" style="padding:5px 4px;" onclick="this.parentElement.remove()" title="移除此列">✕</button>
  `;
  cont.appendChild(row);
+}
+
+function deductSingleBatchRow(btn) {
+ if (!requireUnlock()) return;
+ const drug = state.drugs.find(d => d.id === editingDrugId);
+ if (!drug) return;
+ const row = btn ? btn.closest('.batch-row') : null;
+ if (!row) return;
+
+ const qtyInp = row.querySelector('.de-b-qty');
+ const brandSel = row.querySelector('.de-b-brand');
+ const expInp = row.querySelector('.de-b-exp');
+ const curBatchQty = Math.max(0, parseInt(qtyInp?.value) || 0);
+ const brandName = (brandSel?.value || '').trim() || '未指定';
+ const expVal = (expInp?.value || '').trim() || '-';
+
+ if (curBatchQty <= 0) {
+ showToast(`⚠️ 此列（${brandName}）罐數已為 0，無法扣 1`);
+ return;
+ }
+
+ const nextBatchQty = curBatchQty - 1;
+ if (qtyInp) qtyInp.value = nextBatchQty;
+
+ const prevStock = parseInt(drug.stock) || 0;
+ drug.stock = Math.max(0, prevStock - 1);
+ const stockInp = document.getElementById('de-stock');
+ if (stockInp) stockInp.value = drug.stock;
+
+ // Sync drug.batches if matching batch exists
+ if (!Array.isArray(drug.batches)) drug.batches = [];
+ const targetBatch = drug.batches.find(
+ b => (b.brand || '') === brandName && (b.expiry || '') === ((expInp?.value || '').trim())
+ ) || drug.batches.find(b => (b.brand || '') === brandName);
+ if (targetBatch) {
+ targetBatch.qty = Math.max(0, (parseInt(targetBatch.qty) || curBatchQty) - 1);
+ drug.batches = drug.batches.filter(b => (parseInt(b.qty) || 0) > 0);
+ }
+ drug._updatedAt = Date.now();
+
+ const nowObj = new Date();
+ const isoDate = getLocalIsoDate(nowObj);
+ const actorName = currentPasscodeUser || '未知人員';
+ const actorRole = getRoleLabel(currentPasscodeRole);
+ state.transactions.unshift({
+ time: nowObj.toLocaleString('zh-TW'),
+ date: isoDate,
+ ts: nowObj.getTime(),
+ type: 'OUT',
+ drugName: drug.name,
+ brand: brandName,
+ qty: 1,
+ remainingStock: drug.stock,
+ expiry: expVal,
+ location: drug.location || '-',
+ actorName,
+ actorRole
+ });
+
+ captureDailySnapshot(false, true);
+ saveState();
+
+ const { map, unassigned } = getBrandStockSummary(drug);
+ const sumParts = Object.entries(map).map(([br, q]) => `<strong>${br}</strong> ${q} 罐`);
+ if (unassigned > 0) sumParts.push(`<strong>未分廠</strong> ${unassigned} 罐`);
+ const sumEl = document.getElementById('deBrandSummary');
+ if (sumEl) {
+ sumEl.innerHTML = `<div><strong>📦 各家庫存統計：</strong>${sumParts.length ? sumParts.join(' · ') : '目前 0 罐'}（總計 <strong>${drug.stock}</strong> 罐）</div>`;
+ }
+ populateDeOutBrandSelect(drug, brandName);
+ renderInventory();
+ showToast(`➖ 已扣 1 罐：${drug.name}（${brandName} · 效期 ${expVal}），剩餘 ${drug.stock} 罐（操作人：${actorName}）`);
 }
 
 function syncStockFromBatches() {
