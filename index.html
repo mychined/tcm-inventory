@@ -1111,11 +1111,16 @@ function handleScan(raw) {
  const p0Digits = parts[0].replace(/\D/g, '');
  const p1Digits = (parts[1] || '').replace(/\D/g, '');
  if (p0Digits.length >= 13) {
- // 港香蘭 QR：13碼,批號,YYYY/MM/DD,...
+ // 港香蘭 QR（13碼,批號,YYYY/MM/DD,...）或天一 QR（13碼,批號,YYYYMMDD,品號,容量）
  ean = p0Digits.slice(0, 13);
  lot = parts[1] || '';
- if (parts[2] && /\d{4}[\/\-.]\d{2}[\/\-.]\d{2}/.test(parts[2])) {
+ if (parts[2]) {
+ if (/\d{4}[\/\-.]\d{2}[\/\-.]\d{2}/.test(parts[2])) {
  exp = parts[2].replace(/[\/.]/g, '-');
+ } else {
+ const m8 = parts[2].match(/^(20\d{2})(\d{2})(\d{2})$/);
+ if (m8) exp = `${m8[1]}-${m8[2]}-${m8[3]}`;
+ }
  }
  } else if (p1Digits.length >= 13) {
  // 天明 QR：藥品名,13碼,批號,YYYYMMDD,...
