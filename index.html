@@ -1421,14 +1421,14 @@ function renderInventory() {
  return (a.location || 'ZZZ999').localeCompare(b.location || 'ZZZ999') * dir;
  });
 
- document.getElementById('resultSummary').textContent = `符合 ${list.length} 筆藥品（顯示前 ${Math.min(list.length, 120)} 筆）`;
+ document.getElementById('resultSummary').textContent = `符合 ${list.length} 筆藥品（全部顯示 ${list.length} 筆）`;
  const container = document.getElementById('invList');
  if (!list.length) {
  container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--muted);">查無符合條件的藥品</div>';
  return;
  }
 
- container.innerHTML = list.slice(0, 120).map(d => {
+ container.innerHTML = list.map(d => {
  const shortage = d.safetyStock - d.stock;
  const isLow = shortage > 0;
  const brandHtml = renderBrandBreakdownPills(d);
@@ -2792,7 +2792,7 @@ function renderPeriodReport() {
  // 2. 期間扣除／領藥紀錄（OUT）與用完的藥（現況 0 罐）
  const usedOutMap = {};
  let totalUsedBottles = 0;
- const outTxList = inRangeTxs.filter(t => t.type === 'OUT');
+ const outTxList = inRangeTxs.filter(t => t.type === 'OUT' && !t.undone);
  outTxList.forEach(t => {
  const key = `${t.drugName}__${t.brand || '未指定'}`;
  if (!usedOutMap[key]) {
@@ -3131,6 +3131,10 @@ function renderLogs() {
  const deltaVal = isEdit ? (typeof t.delta === 'number' ? t.delta : 0) : (isIn ? t.qty : -t.qty);
  const qtyBadge = deltaVal > 0 ? `+${deltaVal}` : (deltaVal < 0 ? `${deltaVal}` : `庫存 ${t.remainingStock ?? ''}`);
  const badgeColor = deltaVal > 0 ? '#059669' : (deltaVal < 0 ? '#dc2626' : '#0369a1');
+ const txIdx = state.transactions.indexOf(t);
+ const undoBtn = (t.type === 'OUT' && !t.undone && txIdx !== -1)
+ ? `<button type="button" class="btn btn-outline btn-xs" style="margin-top:4px;" onclick="undoOutTransaction(${txIdx})">↩ 補回 ${t.qty || 1} 罐</button>`
+ : (t.undone ? `<div style="font-size:10px; color:var(--muted); margin-top:3px;">已補回</div>` : '');
  return `
  <div style="padding:8px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; gap:8px;">
  <div>
@@ -3138,9 +3142,62 @@ function renderLogs() {
  <div style="font-size:11px; color:var(--primary-dark); margin-top:2px;">${actorLabel}</div>
  <div style="font-size:11px; color:var(--muted);">${t.time} · 儲位 ${t.location} · 效期 ${t.expiry} · 餘量 ${t.remainingStock ?? '-'}</div>
  </div>
- <div style="font-weight:800; color:${badgeColor}; white-space:nowrap;">${qtyBadge}</div>
+ <div style="text-align:right; white-space:nowrap;">
+ <div style="font-weight:800; color:${badgeColor};">${qtyBadge}</div>
+ ${undoBtn}
+ </div>
  </div>`;
  }).join('');
+}
+
+
+function undoOutTransaction(txIdx) {
+ if (!requireUnlock()) return;
+ const tx = state.transactions[txIdx];
+ if (!tx || tx.type !== 'OUT' || tx.undone) return;
+ const restoreQty = Math.max(1, parseInt(tx.qty) || 1);
+ const drug = state.drugs.find(d => d.name === tx.drugName);
+ if (!drug) { showToast('找不到對應藥品主檔'); return; }
+ drug.stock = (parseInt(drug.stock) || 0) + restoreQty;
+ if (!Array.isArray(drug.batches)) drug.batches = [];
+ const expClean = (tx.expiry && tx.expiry !== '-') ? tx.expiry : '';
+ const brandClean = (tx.brand && tx.brand !== '未指定') ? tx.brand : '科達';
+ const existingBatch = drug.batches.find(b => (b.brand || '') === brandClean && (b.expiry || '') === expClean);
+ if (existingBatch) {
+ existingBatch.qty = (parseInt(existingBatch.qty) || 0) + restoreQty;
+ } else {
+ drug.batches.push({ brand: brandClean, expiry: expClean, qty: restoreQty, lot: '' });
+ }
+ drug.batches.sort((a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999'));
+ if (!Array.isArray(drug.brands)) drug.brands = [];
+ if (brandClean && !drug.brands.includes(brandClean)) drug.brands.push(brandClean);
+ drug._updatedAt = Date.now();
+ tx.undone = true;
+
+ const nowObj = new Date();
+ const isoDate = getLocalIsoDate(nowObj);
+ const actorName = currentPasscodeUser || '未知人員';
+ const actorRole = getRoleLabel(currentPasscodeRole);
+ state.transactions.unshift({
+ time: nowObj.toLocaleString('zh-TW'),
+ date: isoDate,
+ ts: nowObj.getTime(),
+ type: 'IN',
+ drugName: drug.name,
+ brand: brandClean,
+ qty: restoreQty,
+ remainingStock: drug.stock,
+ expiry: expClean || '-',
+ location: drug.location || '-',
+ actorName,
+ actorRole
+ });
+ captureDailySnapshot(false, true);
+ saveState();
+ renderInventory();
+ renderLogs();
+ renderPeriodReport();
+ showToast(`↩ 已補回 ${drug.name}（${brandClean}）+${restoreQty} 罐，現存 ${drug.stock} 罐`);
 }
 
 function exportCSV() {
