@@ -2707,13 +2707,18 @@ function handleImportBackupFile(event) {
  }
 
  if (!restoredDrugs.length) throw new Error('未解析出任何有效藥品資料');
- if (!confirm(`確定要從 CSV「${file.name}」還原嗎？\n將還原 ${restoredDrugs.length} 項藥品庫存、效期批號與價目表。`)) return;
- state.drugs = restoredDrugs;
+ const clearAfterDate = (file.lastModified ? getLocalIsoDate(new Date(file.lastModified)) : getLocalIsoDate());
+ if (!confirm(`確定要從 CSV「${file.name}」還原嗎？\n將還原 ${restoredDrugs.length} 項藥品庫存、效期批號與價目表，並清除 ${clearAfterDate} 之後的異動紀錄。`)) return;
+ state.drugs = restoredDrugs.map(d => ({ ...d, _updatedAt: Date.now() }));
+ state.transactions = (state.transactions || []).filter(t => parseTxIsoDate(t) < clearAfterDate);
+ state.dailySnapshots = (state.dailySnapshots || []).filter(s => s.date < clearAfterDate);
  captureDailySnapshot(false, true);
  saveState();
+ if (fbRef && fbConnected) flushPushStateToCloud();
  renderInventory();
  renderLogs();
- showToast(`✅ 已成功從 CSV 還原 ${restoredDrugs.length} 項藥品（含效期與價目）！`);
+ renderPeriodReport();
+ showToast(`✅ 已從 CSV 還原 ${restoredDrugs.length} 項藥品並清除 ${clearAfterDate} 起異動！`);
  }
  } catch (err) {
  alert('匯入還原失敗：' + err.message);
