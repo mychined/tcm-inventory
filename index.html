@@ -855,6 +855,17 @@
  <input id="de-aliases" type="text" placeholder="如 雞內金、紅棗" style="font-size:13px;" />
  </div>
 
+ <!-- Quick Stock Deduction (OUT) inside modal -->
+ <div style="background:#fef2f2; border:1.5px solid #fecaca; border-radius:10px; padding:10px; margin-bottom:10px;">
+ <div style="font-size:12px; font-weight:800; color:#991b1b; margin-bottom:6px;">➖ 快速扣除領藥（直接扣庫存並留紀錄）</div>
+ <div style="display:grid; grid-template-columns:1fr 84px auto; gap:6px; align-items:center;">
+ <select id="de-out-brand" style="padding:7px 8px; font-size:13px;"></select>
+ <input id="de-out-qty" type="number" min="1" value="1" style="padding:7px 6px; font-size:14px; font-weight:700; text-align:center;" />
+ <button type="button" class="btn btn-danger btn-sm" style="padding:8px 10px;" onclick="deductFromDrugEditModal()">➖ 確認扣除</button>
+ </div>
+ <div style="font-size:11px; color:#7f1d1d; margin-top:4px;">扣除後會自動扣減總庫存與批號明細（優先扣所選廠牌最早效期），並寫入「扣除領藥」異動紀錄與更改人身分。</div>
+ </div>
+
  <!-- Batches / Per-brand breakdown -->
  <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:10px;">
  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1603,25 +1614,48 @@ function handleInvScan(raw) {
  const parts = Object.entries(map).map(([br, q]) => `${br} <strong>${q}</strong> 罐`);
  if (unassigned > 0) parts.push(`未分廠 <strong>${unassigned}</strong> 罐`);
  const breakdown = parts.length ? parts.join('、') : `總庫存 ${drug.stock} 罐`;
+ const safeBrand = (mapping.brand || '').replace(/'/g, "\\'");
  banner.innerHTML = `
  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
  <div>
- ✅ 國際碼 <code>${code15}</code> → <strong>${drug.name}</strong>（總庫存 <strong>${drug.stock}</strong> 罐）
+ ✅ 國際碼 <code>${code15}</code> → <strong>${drug.name}</strong>（${mapping.brand} · 總庫存 <strong>${drug.stock}</strong> 罐）
  <div style="margin-top:3px;">各家明細：${breakdown}</div>
  </div>
- <button class="btn btn-xs" onclick="openDrugEditModal('${drug.id}')">✏️ 編輯參數</button>
+ <button class="btn btn-xs" onclick="openDrugEditModal('${drug.id}', '${safeBrand}')">✏️ 參數與扣除</button>
  </div>`;
- showToast(`已查到：${drug.name}（總庫存 ${drug.stock} 罐）`);
+ showToast(`已開啟：${drug.name}（${mapping.brand}）`);
+ openDrugEditModal(drug.id, mapping.brand || '');
  } else {
  banner.innerHTML = `✅ 國際碼 <code>${code15}</code> → 【${mapping.brand}】${mapping.drugName}`;
  }
 }
 
 // --- DRUG DETAIL & PARAMETER EDITOR MODAL ---
-function openDrugEditModal(drugId) {
+function populateDeOutBrandSelect(drug, preferredBrand = '') {
+ const sel = document.getElementById('de-out-brand');
+ if (!sel || !drug) return;
+ const { map } = getBrandStockSummary(drug);
+ const candidateSet = new Set([
+ ...Object.keys(map),
+ ...(drug.brands || []),
+ ...ALL_BRAND_OPTIONS
+ ]);
+ const options = Array.from(candidateSet).filter(Boolean);
+ sel.innerHTML = options.map(br => {
+ const bq = map[br] ? ` (${map[br]}罐)` : '';
+ return `<option value="${br}">${br}${bq}</option>`;
+ }).join('');
+ const chosen = preferredBrand || Object.keys(map)[0] || (drug.brands && drug.brands[0]) || '科達';
+ if (options.includes(chosen)) sel.value = chosen;
+ const qtyInp = document.getElementById('de-out-qty');
+ if (qtyInp) qtyInp.value = 1;
+}
+
+function openDrugEditModal(drugId, preferredBrand = '') {
  const drug = state.drugs.find(d => d.id === drugId);
  if (!drug) return;
  editingDrugId = drugId;
+ populateDeOutBrandSelect(drug, preferredBrand);
  document.getElementById('deTitle').textContent = `✏️ ${drug.name} — 參數與分廠庫存`;
  document.getElementById('de-name').value = drug.name || '';
  document.getElementById('de-type').value = drug.type || '複';
@@ -1694,6 +1728,72 @@ function syncStockFromBatches() {
  rows.forEach(r => { sum += Math.max(0, parseInt(r.querySelector('.de-b-qty').value) || 0); });
  document.getElementById('de-stock').value = sum;
  showToast(`🔄 已依明細加總更新總庫存為 ${sum} 罐`);
+}
+
+function deductFromDrugEditModal() {
+ if (!requireUnlock()) return;
+ const drug = state.drugs.find(d => d.id === editingDrugId);
+ if (!drug) return;
+ const qty = Math.max(1, parseInt(document.getElementById('de-out-qty')?.value) || 1);
+ const selectedBrand = (document.getElementById('de-out-brand')?.value || '').trim() || '未指定';
+
+ if ((parseInt(drug.stock) || 0) <= 0) {
+ showToast(`⚠️「${drug.name}」目前總庫存為 0，無法扣除`);
+ return;
+ }
+
+ const actualDeduct = Math.min(qty, parseInt(drug.stock) || 0);
+ drug.stock = Math.max(0, (parseInt(drug.stock) || 0) - actualDeduct);
+
+ if (!Array.isArray(drug.batches)) drug.batches = [];
+ drug.batches.sort((a, b) => (a.expiry || '9999-99-99').localeCompare(b.expiry || '9999-99-99'));
+
+ let rem = actualDeduct;
+ let deductedExpiry = '';
+ for (let b of drug.batches) {
+ if (rem <= 0) break;
+ if ((b.brand || '') === selectedBrand && (parseInt(b.qty) || 0) > 0) {
+ const take = Math.min(parseInt(b.qty) || 0, rem);
+ b.qty = (parseInt(b.qty) || 0) - take;
+ rem -= take;
+ if (!deductedExpiry && b.expiry) deductedExpiry = b.expiry;
+ }
+ }
+ for (let b of drug.batches) {
+ if (rem <= 0) break;
+ if ((parseInt(b.qty) || 0) > 0) {
+ const take = Math.min(parseInt(b.qty) || 0, rem);
+ b.qty = (parseInt(b.qty) || 0) - take;
+ rem -= take;
+ if (!deductedExpiry && b.expiry) deductedExpiry = b.expiry;
+ }
+ }
+ drug.batches = drug.batches.filter(b => (parseInt(b.qty) || 0) > 0);
+
+ const nowObj = new Date();
+ const isoDate = getLocalIsoDate(nowObj);
+ const actorName = currentPasscodeUser || '未知人員';
+ const actorRole = getRoleLabel(currentPasscodeRole);
+ state.transactions.unshift({
+ time: nowObj.toLocaleString('zh-TW'),
+ date: isoDate,
+ ts: nowObj.getTime(),
+ type: 'OUT',
+ drugName: drug.name,
+ brand: selectedBrand,
+ qty: actualDeduct,
+ remainingStock: drug.stock,
+ expiry: deductedExpiry || getEarliestExpiry(drug) || '-',
+ location: drug.location || '-',
+ actorName,
+ actorRole
+ });
+
+ captureDailySnapshot(false, true);
+ saveState();
+ openDrugEditModal(drug.id, selectedBrand);
+ renderInventory();
+ showToast(`➖ 已扣除領藥：${drug.name}（${selectedBrand}）-${actualDeduct} 罐（剩餘 ${drug.stock} 罐，操作人：${actorName}）`);
 }
 
 function saveDrugEdit() {
