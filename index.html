@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=Evi2SJrUOmwjyGqDF6fkXCt-zOjWhX_l25RXA9fqPSmrRsfDl0V3OlZgJzl4weWi2UVOqWp26RTvm_uGNe7iX_czUWIaxioZ5NG2OBss3449XEbe04muUaGMSKRnhwLqed4a5O0H0ohpVpau69b-4Hd4ewFSr2jpN4GhnFAonajVLrTeCOxLXLeIDt4BRKMk32R33Y7VFrcz8DFnCI5VETINRdyGkl3LucU312E0g9we_3_PZeQJUO4IDgS0afb3pKer91Bj5rs2h5Lk77uaWO7x3V1YiO8tYIskjl82queZ_Nv86IZzNA2K7q_o-Zuk" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=JgB4bcbiSZNrHcblpp4YeS3p6eAAiz3NRcB32U88uulJiN38IovWzgB2dZE6FhzGCf5gGppBEf_WNbwn13tYVR9XHBx-Fl8U9ISYT7sZGq17C7gI25tLuvgChZFIiogy_30fGj6sqO1YfstDRFjpT5pg_ZGSi9avQO3YPMh0qYpAkYqWoOYaVvc9p0vikUyX7KHfwlZDPsOlzcyCC2yIBaXzEjWeDkHQYyXk6zRUztthSuAHugLSWUzrwNvIwVsKfzGYthhhvtaS1vdrNx82sPTUUenaEwMyq2R5B4FCSxasg04nhTaR2wPHF2hCcVwP" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -4489,7 +4489,6 @@ try {
  }
  } catch (e) {}
  switchTab(savedTab);
- if (reopenMode === 'IN' || reopenMode === 'OUT') { setMode(reopenMode); }
  const initFbCfg = getSavedFbConfig();
  if (initFbCfg && initFbCfg.url) {
  connectFirebase(initFbCfg.url, initFbCfg.path, false);
@@ -4497,11 +4496,8 @@ try {
  checkAutoDailyMail();
  if (shouldReopenCam) {
  setTimeout(() => {
- if (!document.body.classList.contains('logged-out')) {
- if (reopenMode === 'IN' || reopenMode === 'OUT') { setMode(reopenMode); }
- if (!camRunning && typeof toggleCamera === 'function') {
+ if (!document.body.classList.contains('logged-out') && !camRunning && typeof toggleCamera === 'function') {
  toggleCamera();
- }
  }
  }, 600);
  }
