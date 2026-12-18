@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=nj_TmU9bzer_dZllUe6gi0stq_psZdNoSMfSDpa-yM_qXawpq-g9yLhn2iJIepBxRdewtrcffdQKbiNo-qcnrI2Wa-OyuciQiW1OfTdB-VXZh3GSr8xsUqKPo72QFgkkvr674HmyjBWCYPHdet-oJWOlCtkcsNsF_CR5FcVBT3y3-ORFROK96lzE3PicD9O52DmyIIVGSt9UUQ-1X0zkjmNMVDFme72vcLh5pZryXIsoS4GKwVAjTelYKz-k-LpQQUUcif3sD5RobltkL6qpFD5DN54TGZQdUv13cFnUGrPb3UOFRTFB4tGmyrtrf-wT" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -1245,6 +1245,26 @@ function adjQty(delta) {
  el.value = Math.max(1, (parseInt(el.value) || 1) + delta);
 }
 
+function playConfirmSound() {
+ try {
+ const AudioCtx = window.AudioContext || window.webkitAudioContext;
+ if (!AudioCtx) return;
+ const ctx = new AudioCtx();
+ const osc = ctx.createOscillator();
+ const gain = ctx.createGain();
+ osc.type = 'sine';
+ osc.frequency.setValueAtTime(880, ctx.currentTime);
+ osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
+ gain.gain.setValueAtTime(0.18, ctx.currentTime);
+ gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+ osc.connect(gain);
+ gain.connect(ctx.destination);
+ osc.start();
+ osc.stop(ctx.currentTime + 0.17);
+ setTimeout(() => { try { ctx.close(); } catch (e) {} }, 250);
+ } catch (e) {}
+}
+
 function confirmTransaction() {
  if (!requireUnlock()) return;
  if (!currentScan) return;
@@ -1294,26 +1314,6 @@ function confirmTransaction() {
  actorRole
  });
 
-function playConfirmSound() {
- try {
- const AudioCtx = window.AudioContext || window.webkitAudioContext;
- if (!AudioCtx) return;
- const ctx = new AudioCtx();
- const osc = ctx.createOscillator();
- const gain = ctx.createGain();
- osc.type = 'sine';
- osc.frequency.setValueAtTime(880, ctx.currentTime);
- osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
- gain.gain.setValueAtTime(0.18, ctx.currentTime);
- gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
- osc.connect(gain);
- gain.connect(ctx.destination);
- osc.start();
- osc.stop(ctx.currentTime + 0.17);
- setTimeout(() => { try { ctx.close(); } catch (e) {} }, 250);
- } catch (e) {}
-}
-
  captureDailySnapshot(false, true);
  saveState(true);
  playConfirmSound();
@@ -1326,10 +1326,11 @@ function playConfirmSound() {
  const finishReload = () => {
  setTimeout(() => {
  window.location.reload();
- }, 180);
+ }, 320);
  };
  if (fbRef && fbConnected) {
- pushStateToCloud().then(finishReload).catch(finishReload);
+ clearTimeout(_fbPushTimer);
+ Promise.resolve(flushPushStateToCloud()).then(finishReload).catch(finishReload);
  } else {
  finishReload();
  }
@@ -4325,13 +4326,29 @@ try {
  updateLockUI();
  updateSortButtons();
  let savedTab = 'scan';
- try { savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan'; } catch (e) {}
+ let shouldReopenCam = false;
+ try {
+ shouldReopenCam = (sessionStorage.getItem('tcm_reopen_scan_after_reload_v5') === '1');
+ if (shouldReopenCam) {
+ sessionStorage.removeItem('tcm_reopen_scan_after_reload_v5');
+ savedTab = 'scan';
+ } else {
+ savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan';
+ }
+ } catch (e) {}
  switchTab(savedTab);
  const initFbCfg = getSavedFbConfig();
  if (initFbCfg && initFbCfg.url) {
  connectFirebase(initFbCfg.url, initFbCfg.path, false);
  }
  checkAutoDailyMail();
+ if (shouldReopenCam) {
+ setTimeout(() => {
+ if (!document.body.classList.contains('logged-out') && !camRunning && typeof toggleCamera === 'function') {
+ toggleCamera();
+ }
+ }, 600);
+ }
 } catch (initErr) {
  console.error('Init error:', initErr);
  if (typeof showToast === 'function') {
