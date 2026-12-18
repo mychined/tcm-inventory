@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=jfAHnKeTspAQd-X2SRERnXuSwZbYGBHm9xeqCzFNvl9yJOIVjQ3KKcPqOVXjbxDGLsCfe5g33NMEcvJvuqBt740bu87DwKBpMhvCmI22kGHUR9Y992aLzeR_aDCQYBzyPSHPxJ-0pGSaa4pPHLu3XHXeXuEF_GZNrEFrOAuHB7hGpzZBCcJt2qhXWoTbyxW9YuYkB6ZuLQ0Tyup4Gb0hSjmt-nUmY5GFCgE62YFKhjiWiWpAofPE_F4TFG14O-1r9ghz6K9B4UoAkuKAj8ltVUJxFxhIKmWX7dQ1Aq85R50u01Q-9lXqFNBlCCzoMYX2" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=RrSmUwH2OzWOhn5RTdzDoBjOMLYWHRuY77nXLRV86tupuBbbmRYoITc5rycEQ3jAk2fjRs2AE0BHAgHWtmipFGHHpsZgbxelnmiEHabLkPOZx0dfcDPcsV0CfIYVYMGf66GztKyI8hx2gn63aJKAROsmUR2_8WypphbAG_rIiQjkkiymeL8f_pdfG3nb2dIOCzlEIoZcz4DwoMdiz8rMK1lh7XJdJEPb1LAvuHiNDiVxlid8owcxCVHusLrlFP--oDdCzAFFLf_B13UzVG_PVJVUPPwd4262qFGrHImrueJG2j8eBSDP7M-SlOr2xqI7" charset="UTF-8"></script><script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=jfAHnKeTspAQd-X2SRERnXuSwZbYGBHm9xeqCzFNvl9yJOIVjQ3KKcPqOVXjbxDGLsCfe5g33NMEcvJvuqBt740bu87DwKBpMhvCmI22kGHUR9Y992aLzeR_aDCQYBzyPSHPxJ-0pGSaa4pPHLu3XHXeXuEF_GZNrEFrOAuHB7hGpzZBCcJt2qhXWoTbyxW9YuYkB6ZuLQ0Tyup4Gb0hSjmt-nUmY5GFCgE62YFKhjiWiWpAofPE_F4TFG14O-1r9ghz6K9B4UoAkuKAj8ltVUJxFxhIKmWX7dQ1Aq85R50u01Q-9lXqFNBlCCzoMYX2" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -633,23 +633,39 @@
  </div>
 </div>
 
-<!-- EXPIRY OCR MODAL -->
+<!-- EXPIRY OCR / 2D BARCODE MODAL -->
 <div id="expiryModal" class="modal-backdrop">
  <div class="modal">
  <div style="display:flex; justify-content:space-between; align-items:center;">
- <h2>📷 掃描藥罐有效日期（純條碼模式）</h2>
+ <h2>📷 掃描藥罐有效日期</h2>
  <button class="btn btn-outline btn-sm" onclick="closeExpiryModal()">關閉</button>
  </div>
- <p style="font-size:13px; color:var(--muted); margin:4px 0 8px;">
- 此廠牌條碼不含效期，請將鏡頭綠框對準藥罐瓶身「有效日期 / EXP」印字，或直接點選下方快速日期。
+ <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:8px 0;">
+ <button type="button" class="btn btn-ghost btn-sm active" id="btnExpModeOcr" onclick="setExpiryScanMode('ocr')">✨ 印字 OCR 模式</button>
+ <button type="button" class="btn btn-ghost btn-sm" id="btnExpMode2d" onclick="setExpiryScanMode('2d')">🔲 2D 條碼／QR 模式</button>
+ </div>
+ <div id="expOcrSection">
+ <p style="font-size:13px; color:var(--muted); margin:0 0 8px;">
+ 請將鏡頭綠框對準藥罐瓶身「有效日期 / EXP」印字，或切換至「2D 條碼／QR 模式」。
  </p>
  <div class="ocr-box">
  <video id="ocrVideo" autoplay playsinline></video>
  <div class="ocr-guide"></div>
  </div>
  <canvas id="ocrCanvas" style="display:none;"></canvas>
- <div style="display:flex; gap:8px; margin-bottom:10px;">
+ <div style="display:flex; gap:8px; margin-bottom:8px;">
  <button class="btn btn-block" id="btnCaptureOcr" onclick="captureAndOcr()">✨ 拍照辨識有效日期 (OCR)</button>
+ </div>
+ </div>
+ <div id="exp2dSection" style="display:none;">
+ <p style="font-size:13px; color:var(--muted); margin:0 0 8px;">
+ 適用於科達等效期與國際碼分開的藥罐：掃描瓶身 2D 條碼／QR（例：<code>113226009290904K</code> → 自動解析 <code>2029-09-04</code>）。
+ </p>
+ <div id="exp2dReader" style="width:100%; border-radius:12px; overflow:hidden; background:#000; min-height:180px; margin-bottom:8px;"></div>
+ <div style="display:flex; gap:6px; margin-bottom:8px;">
+ <input id="exp2dManualInput" type="text" placeholder="貼上或輸入 2D 碼字串（如 113226009290904K）..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleExpiry2dCode(this.value); }" />
+ <button type="button" class="btn btn-sm" onclick="handleExpiry2dCode(document.getElementById('exp2dManualInput').value)">解析</button>
+ </div>
  </div>
  <div id="ocrStatus" style="font-size:12px; color:var(--primary); margin-bottom:8px; min-height:18px;"></div>
  <label style="font-size:12px; color:var(--muted);">確認／手動調整有效日期：</label>
@@ -1460,21 +1476,111 @@ function confirmTransaction() {
 }
 
 // --- EXPIRY OCR MODAL ---
-async function openExpiryModal() {
- document.getElementById('expiryModal').classList.add('open');
- document.getElementById('modalExpInput').value = currentScan?.exp || '';
- document.getElementById('ocrStatus').textContent = '';
+async let exp2dScanner = null;
+let exp2dRunning = false;
+let expiryScanMode = 'ocr';
+
+function parseKoda2dExpiry(raw) {
+ const txt = String(raw || '').trim();
+ if (!txt) return null;
+ // Match Koda-style batch/expiry code ending with YYMMDD + optional letter (e.g., 113226009290904K -> 2029-09-04)
+ const mTail = txt.match(/(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Za-z]?$/);
+ if (mTail) {
+ const year = 2000 + parseInt(mTail[1], 10);
+ return { exp: `${year}-${mTail[2]}-${mTail[3]}`, lot: txt };
+ }
+ // Match YYYY/MM/DD or YYYY-MM-DD or YYYYMMDD
+ const mFull = txt.match(/(20\d{2})[\/\-]?(\d{2})[\/\-]?(\d{2})/);
+ if (mFull) {
+ return { exp: `${mFull[1]}-${mFull[2]}-${mFull[3]}`, lot: txt };
+ }
+ return null;
+}
+
+function handleExpiry2dCode(raw) {
+ const txt = String(raw || '').trim();
+ const status = document.getElementById('ocrStatus');
+ if (!txt) { status.textContent = '請輸入或掃描 2D 條碼內容。'; return; }
+ const parsed = parseKoda2dExpiry(txt);
+ if (parsed && parsed.exp) {
+ document.getElementById('modalExpInput').value = parsed.exp;
+ if (currentScan) {
+ currentScan.exp = parsed.exp;
+ currentScan.lot = parsed.lot;
+ document.getElementById('resLot').textContent = currentScan.lot || '無';
+ }
+ status.textContent = `✅ 2D 條碼解析成功：效期 ${parsed.exp}（批號：${parsed.lot}）`;
+ stopExpiry2dScanner();
+ } else {
+ status.textContent = `⚠️ 無法從「${txt}」解析出有效日期，請確認或手動選擇。`;
+ }
+}
+
+async function startExpiry2dScanner() {
+ const status = document.getElementById('ocrStatus');
+ if (exp2dRunning || typeof Html5Qrcode === 'undefined') return;
+ try {
+ if (!exp2dScanner) exp2dScanner = new Html5Qrcode('exp2dReader');
+ await exp2dScanner.start(
+ { facingMode: 'environment' },
+ { fps: 10, qrbox: { width: 220, height: 140 } },
+ (decodedText) => {
+ const inp = document.getElementById('exp2dManualInput');
+ if (inp) inp.value = decodedText;
+ handleExpiry2dCode(decodedText);
+ },
+ () => {}
+ );
+ exp2dRunning = true;
+ status.textContent = '📷 2D 條碼鏡頭已開啟，請對準藥罐 2D 碼...';
+ } catch (e) {
+ status.textContent = '無法啟動 2D 鏡頭（需 HTTPS 或權限），可改用下方手動輸入。';
+ }
+}
+
+async function stopExpiry2dScanner() {
+ if (exp2dScanner && exp2dRunning) {
+ try { await exp2dScanner.stop(); } catch (e) {}
+ }
+ exp2dRunning = false;
+}
+
+async function setExpiryScanMode(mode) {
+ expiryScanMode = (mode === '2d') ? '2d' : 'ocr';
+ const btnOcr = document.getElementById('btnExpModeOcr');
+ const btn2d = document.getElementById('btnExpMode2d');
+ const secOcr = document.getElementById('expOcrSection');
+ const sec2d = document.getElementById('exp2dSection');
+ if (btnOcr) btnOcr.classList.toggle('active', expiryScanMode === 'ocr');
+ if (btn2d) btn2d.classList.toggle('active', expiryScanMode === '2d');
+ if (secOcr) secOcr.style.display = expiryScanMode === 'ocr' ? 'block' : 'none';
+ if (sec2d) sec2d.style.display = expiryScanMode === '2d' ? 'block' : 'none';
+
+ if (expiryScanMode === '2d') {
+ if (ocrStream) { ocrStream.getTracks().forEach(t => t.stop()); ocrStream = null; }
+ await startExpiry2dScanner();
+ } else {
+ await stopExpiry2dScanner();
  try {
  ocrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
  document.getElementById('ocrVideo').srcObject = ocrStream;
- } catch (e) {
- document.getElementById('ocrStatus').textContent = '無法啟動鏡頭（需 HTTPS），可直接點選下方日期。';
+ } catch (e) {}
  }
+}
+
+async function openExpiryModal() {
+ document.getElementById('expiryModal').classList.add('open');
+ document.getElementById('modalExpInput').value = currentScan?.exp || '';
+ const inp2d = document.getElementById('exp2dManualInput');
+ if (inp2d) inp2d.value = currentScan?.lot || '';
+ document.getElementById('ocrStatus').textContent = '';
+ await setExpiryScanMode('2d');
 }
 
 function closeExpiryModal() {
  document.getElementById('expiryModal').classList.remove('open');
  if (ocrStream) { ocrStream.getTracks().forEach(t => t.stop()); ocrStream = null; }
+ stopExpiry2dScanner();
 }
 
 async function captureAndOcr() {
