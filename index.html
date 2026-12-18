@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=4dKBh1cmLhEWd66MeCkgVvFH1JizZ52fluik9wg5jBu1QyRuUVC4ea2JFhLpMK1B7PP0H7PwkL-WhYQjLbifNJIM2UCZFO4mNMEBEFDi0aLMsQ7KU4fkdCfXVeWproq2Py7shWCktyEeQIO1QlwYAqzAXEKNuTsbhAGOXL2_FYGdMKG4N7Mv5RJg_Y4Ks84VDCABRTL53YTICo8_cb-hkUGgpltMeiLx0GRElKmvmXRBLxmJSYe2ZU50oCEWUlKdZZbtPXdNQg-xj2FR5wnNpw_a5MG5HepmO-1t9QnB0rRKfB-D5VEteGs5Z52EEMg7" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=zaTO41iw7WE_yp6HqiyaGRm7X37tzm0kF1wPjtTCSZDJ3ot4Cr1zx9OOkXMu2ZHK5aSNCjLhuAcE7kdStrDSPw4tXGqi8YjHqQHae1DMR2zEyNqXGirXoU_kJenfewSN6AZNeOOzGxfkGhINfKwpPFCvk4kS-iJuW1by-9uaRx6pyHspg3IUXZNFZPUHaOM4DVanilR4iSljRb1dt0-HOdUgIgXtwb0DirsdX8gO6I29SLP4_2St8fBfN6UwD-n04EzdMIkBx1DKdQ7C9D1DYwNmGsnjFZuJKmYdIcBeh4xCoqKlc2xa-x8JC4H49Xxr" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -1629,6 +1629,51 @@ function getDrugInboundSortKey(drug) {
  return best;
 }
 
+function getBatchStockSum(drug) {
+ const batches = Array.isArray(drug && drug.batches) ? drug.batches : [];
+ return batches.reduce((acc, b) => acc + Math.max(0, parseInt(b.qty) || 0), 0);
+}
+
+function getStockMismatchInfo(drug) {
+ const stock = Math.max(0, parseInt(drug && drug.stock) || 0);
+ const batches = Array.isArray(drug && drug.batches) ? drug.batches : [];
+ const hasBatches = batches.length > 0;
+ const batchSum = getBatchStockSum(drug);
+ const mismatch = hasBatches && (batchSum !== stock);
+ return { hasBatches, batchSum, stock, mismatch };
+}
+
+function quickFixDrugStockFromBatches(event, drugId) {
+ if (event) { event.stopPropagation(); event.preventDefault(); }
+ if (!requireUnlock()) return;
+ const drug = state.drugs.find(d => d.id === drugId);
+ if (!drug) return;
+ const info = getStockMismatchInfo(drug);
+ if (!info.hasBatches) return;
+ const prevStock = drug.stock;
+ drug.stock = info.batchSum;
+ const nowObj = new Date();
+ state.transactions.unshift({
+ time: nowObj.toLocaleString('zh-TW'),
+ date: getLocalIsoDate(nowObj),
+ ts: nowObj.getTime(),
+ type: 'EDIT',
+ drugName: drug.name,
+ brand: (drug.batches[0] && drug.batches[0].brand) || '-',
+ qty: info.batchSum - prevStock,
+ remainingStock: drug.stock,
+ expiry: '-',
+ location: drug.location || '-',
+ actorName: currentPasscodeUser || '未知人員',
+ actorRole: getRoleLabel(currentPasscodeRole),
+ note: `批號校正 ${prevStock}→${info.batchSum}`
+ });
+ captureDailySnapshot(false, true);
+ saveState(true);
+ renderInventory();
+ showToast(`✅ 已校正「${drug.name}」總庫存：${prevStock} → ${info.batchSum} 罐`);
+}
+
 function renderInventory() {
  const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
  let list = state.drugs.filter(d => {
@@ -1672,7 +1717,10 @@ function renderInventory() {
  return (a.location || 'ZZZ999').localeCompare(b.location || 'ZZZ999') * dir;
  });
 
- document.getElementById('resultSummary').textContent = `符合 ${list.length} 筆藥品（全部顯示 ${list.length} 筆）`;
+ const mismatchCount = list.filter(d => getStockMismatchInfo(d).mismatch).length;
+ document.getElementById('resultSummary').innerHTML =
+ `符合 ${list.length} 筆藥品（全部顯示 ${list.length} 筆）` +
+ (mismatchCount ? ` <span class="pill pill-low" style="margin-left:4px;">⚠️ ${mismatchCount} 筆庫存與批號不符</span>` : '');
  const container = document.getElementById('invList');
  if (!list.length) {
  container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--muted);">查無符合條件的藥品</div>';
@@ -1683,20 +1731,29 @@ function renderInventory() {
  const shortage = d.safetyStock - d.stock;
  const isLow = shortage > 0;
  const brandHtml = renderBrandBreakdownPills(d);
+ const mm = getStockMismatchInfo(d);
+ const mismatchPill = mm.mismatch
+ ? `<span class="pill pill-low" title="批號明細合計 ${mm.batchSum} 罐，與總庫存 ${mm.stock} 罐不符">⚠️ 批號合計 ${mm.batchSum} 罐</span>`
+ : '';
+ const fixBtn = mm.mismatch
+ ? `<button type="button" class="btn btn-xs" style="background:#d97706; margin-top:4px;" onclick="quickFixDrugStockFromBatches(event, '${d.id}')">🔧 改為 ${mm.batchSum} 罐</button>`
+ : '';
  return `
- <div class="drug-item clickable" onclick="openDrugEditModal('${d.id}')">
+ <div class="drug-item clickable" style="${mm.mismatch ? 'background:#fffbeb; border-left:3px solid #d97706; padding-left:8px;' : ''}" onclick="openDrugEditModal('${d.id}')">
  <div style="min-width:0; flex:1;">
  <div class="drug-title">
  <span style="color:var(--primary-dark); text-decoration:underline; text-decoration-color:rgba(15,118,110,0.3);">${d.name}</span>
  ${d.location ? `<span class="pill pill-loc">${d.location}</span>` : ''}
  ${isLow ? `<span class="pill pill-low">缺 ${shortage} 罐</span>` : `<span class="pill pill-ok">正常</span>`}
+ ${mismatchPill}
  </div>
  ${(d.aliases && d.aliases.length) ? `<div class="drug-meta"><span style="color:#0369a1;">別名：${d.aliases.join('、')}</span></div>` : ''}
  ${brandHtml}
  </div>
  <div class="stock-box">
- <div class="stock-num" style="color:${isLow ? 'var(--danger)' : 'var(--text)'}">${d.stock}</div>
+ <div class="stock-num" style="color:${mm.mismatch ? '#b45309' : (isLow ? 'var(--danger)' : 'var(--text)')}">${d.stock}</div>
  <div class="stock-sub">安全量 ${d.safetyStock} · ✏️</div>
+ ${fixBtn}
  </div>
  </div>`;
  }).join('');
@@ -1936,9 +1993,11 @@ function openDrugEditModal(drugId, preferredBrand = '') {
  const brandCodes = Object.entries(state.barcodes || {})
  .filter(([, info]) => info.drugName === drug.name)
  .map(([code, info]) => `${info.brand}(${code})`);
- document.getElementById('deBrandSummary').innerHTML = `
- <div><strong>📦 各家庫存統計：</strong>${sumParts.length ? sumParts.join(' · ') : '目前 0 罐'}（總計 <strong>${drug.stock}</strong> 罐）</div>
- ${brandCodes.length ? `<div style="margin-top:4px; font-size:11px; color:#0f766e;">已綁定條碼：${brandCodes.slice(0, 6).join('、')}${brandCodes.length > 6 ? ' 等' : ''}</div>` : ''}
+ const mm = getStockMismatchInfo(drug);
+ const mmWarning = mm.mismatch
+ ? `<div style="margin-top:6px; padding:6px 8px; background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; color:#92400e; font-weight:700;">⚠️ 庫存不一致：主檔總庫存為 ${mm.stock} 罐，但批號明細合計 ${mm.batchSum} 罐。請按上方「🔄 依明細重算總庫存」後儲存。</div>`
+ : '';
+ document.getElementById('deBrandSummary').innerHTML = `分廠庫存分佈：${sumParts.join('、') || '無批號明細'}${mmWarning}`; font-size:11px; color:#0f766e;">已綁定條碼：${brandCodes.slice(0, 6).join('、')}${brandCodes.length > 6 ? ' 等' : ''}</div>` : ''}
  `;
 
  // Populate batch rows
