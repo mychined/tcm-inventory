@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=RrSmUwH2OzWOhn5RTdzDoBjOMLYWHRuY77nXLRV86tupuBbbmRYoITc5rycEQ3jAk2fjRs2AE0BHAgHWtmipFGHHpsZgbxelnmiEHabLkPOZx0dfcDPcsV0CfIYVYMGf66GztKyI8hx2gn63aJKAROsmUR2_8WypphbAG_rIiQjkkiymeL8f_pdfG3nb2dIOCzlEIoZcz4DwoMdiz8rMK1lh7XJdJEPb1LAvuHiNDiVxlid8owcxCVHusLrlFP--oDdCzAFFLf_B13UzVG_PVJVUPPwd4262qFGrHImrueJG2j8eBSDP7M-SlOr2xqI7" charset="UTF-8"></script><script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=jfAHnKeTspAQd-X2SRERnXuSwZbYGBHm9xeqCzFNvl9yJOIVjQ3KKcPqOVXjbxDGLsCfe5g33NMEcvJvuqBt740bu87DwKBpMhvCmI22kGHUR9Y992aLzeR_aDCQYBzyPSHPxJ-0pGSaa4pPHLu3XHXeXuEF_GZNrEFrOAuHB7hGpzZBCcJt2qhXWoTbyxW9YuYkB6ZuLQ0Tyup4Gb0hSjmt-nUmY5GFCgE62YFKhjiWiWpAofPE_F4TFG14O-1r9ghz6K9B4UoAkuKAj8ltVUJxFxhIKmWX7dQ1Aq85R50u01Q-9lXqFNBlCCzoMYX2" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=fFgfJGtLhBtRoSaczZyrz62kErSMn3Vix-RmhgvtkYUSCmTyixuxJrkP2JGJExYCgatTY8e5eRY1XOeY-vUpxMpVNZezIbMgiiyp3WiQgEhRf7n2hMpHpPYQsy5AoVNswCHvdDrqXYI9WMCoH97Q1aj8-wYcF9PWbk45SnJaIzUMCCw6EU8V1WR1yLIPpS8pOOr9TbLqKPRr4iaBMarF9UuO6Xlu5pkEweYunRCEmNfvBvbs5TMnk4weGxCb5AQv-JbNxsM86sC2a84_JjhNBI5eTpfSDxeNPB4aiqJMy_SKpysiTIeMpmSUuaXLdIio" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -474,10 +474,10 @@
  </div>
  </div>
 
- <!-- 2. 近 30 天每日庫存快照回溯 -->
+ <!-- 2. 近 7 天每日庫存快照回溯 -->
  <div class="card">
  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
- <div style="font-weight:700;">🗓️ 近 30 天每日庫存回溯</div>
+ <div style="font-weight:700;">🗓️ 近 7 天每日庫存回溯</div>
  <button type="button" class="btn btn-outline btn-xs" onclick="captureDailySnapshot(true)">📸 立即更新今日快照</button>
  </div>
  <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px;">
@@ -487,7 +487,7 @@
  <button type="button" class="btn btn-sm" style="background:#059669;" onclick="exportSnapshotCSV()">📥 下載當日 CSV</button>
  </div>
  <div id="snapshotDetailBox" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px; color:var(--muted);">
- 系統會在每日首次開啟時自動留存當日庫存快照（最多保留 30 天），方便隨時回溯。
+ 系統會在每日首次開啟時自動留存當日庫存快照（最多保留 7 天），方便隨時回溯。
  </div>
  </div>
 
@@ -1001,9 +1001,18 @@ function loadState() {
  if (!Array.isArray(state.drugs)) state.drugs = JSON.parse(JSON.stringify(INITIAL_DB.drugs));
  state.discounts = { ...defaultDiscounts(), ...(state.discounts || {}) };
  state.emailConfig = { ...defaultEmailConfig(), ...(state.emailConfig || {}) };
- if (!Array.isArray(state.dailySnapshots)) state.dailySnapshots = [];
+ state.dailySnapshots = Array.isArray(state.dailySnapshots) ? pruneOldSnapshots(state.dailySnapshots) : [];
  if (!Array.isArray(state.transactions)) state.transactions = [];
- state.licenses = { ...(INITIAL_DB.licenses || {}), ...(state.licenses || {}) };
+ // Keep only custom/overridden licenses in state.licenses to avoid bloating localStorage & Firebase
+ const rawLic = state.licenses || {};
+ const baseLic = INITIAL_DB.licenses || {};
+ const customLic = {};
+ for (const k of Object.keys(rawLic)) {
+ if (!baseLic[k] || baseLic[k].drugName !== rawLic[k].drugName || baseLic[k].brand !== rawLic[k].brand) {
+ customLic[k] = rawLic[k];
+ }
+ }
+ state.licenses = customLic;
  state.barcodes = { ...(INITIAL_DB.barcodes || {}), ...(state.barcodes || {}) };
  mergeSeededAliases();
  } catch (e) { initFreshState(); }
@@ -1023,7 +1032,7 @@ function initFreshState() {
  state = {
  drugs: JSON.parse(JSON.stringify(INITIAL_DB.drugs)),
  barcodes: JSON.parse(JSON.stringify(INITIAL_DB.barcodes)),
- licenses: JSON.parse(JSON.stringify(INITIAL_DB.licenses || {})),
+ licenses: {},
  transactions: [],
  discounts: defaultDiscounts(),
  dailySnapshots: [],
@@ -1476,7 +1485,7 @@ function confirmTransaction() {
 }
 
 // --- EXPIRY OCR MODAL ---
-async let exp2dScanner = null;
+let exp2dScanner = null;
 let exp2dRunning = false;
 let expiryScanMode = 'ocr';
 
@@ -2743,17 +2752,76 @@ function parseTxIsoDate(t) {
  return getLocalIsoDate();
 }
 
+const SNAPSHOT_RETENTION_DAYS = 7;
+
+function getSnapshotDrugBrandMap(d) {
+ if (d && d.brandSummary && typeof d.brandSummary === 'object') return d.brandSummary;
+ if (d && !Array.isArray(d.brands) && d.brands && typeof d.brands === 'object') return d.brands;
+ const map = {};
+ (Array.isArray(d && d.batches) ? d.batches : []).forEach(b => {
+ const q = parseInt(b && b.qty) || 0;
+ if (q <= 0) return;
+ const br = (b.brand || '').trim() || '未分廠';
+ map[br] = (map[br] || 0) + q;
+ });
+ return map;
+}
+
+function compactSnapshotDrug(d) {
+ const batches = Array.isArray(d && d.batches)
+ ? d.batches
+ .map(b => {
+ const item = {
+ brand: b.brand || '',
+ expiry: b.expiry || '',
+ qty: parseInt(b.qty) || 0,
+ lot: b.lot || ''
+ };
+ if (b.inboundDate) item.inboundDate = b.inboundDate;
+ return item;
+ })
+ .filter(b => b.qty > 0)
+ : [];
+ const out = {
+ id: (d && d.id) || '',
+ name: (d && d.name) || '',
+ location: (d && d.location) || '',
+ stock: parseInt(d && d.stock) || 0,
+ safetyStock: parseInt(d && d.safetyStock) || 0
+ };
+ if (batches.length) out.batches = batches;
+ return out;
+}
+
+function compactSnapshotEntry(s) {
+ if (!s || !s.date) return null;
+ const drugs = Array.isArray(s.drugs) ? s.drugs.map(compactSnapshotDrug) : [];
+ return {
+ date: s.date,
+ updatedAt: s.updatedAt || Date.now(),
+ drugCount: s.drugCount ?? drugs.length,
+ totalStock: s.totalStock ?? drugs.reduce((sum, d) => sum + (parseInt(d.stock) || 0), 0),
+ lowCount: s.lowCount ?? drugs.filter(d => d.stock < d.safetyStock).length,
+ zeroCount: s.zeroCount ?? drugs.filter(d => d.stock === 0).length,
+ todayTxCount: s.todayTxCount || 0,
+ drugs
+ };
+}
+
 function pruneOldSnapshots(snaps) {
  const cutoff = new Date();
  cutoff.setHours(0, 0, 0, 0);
- cutoff.setDate(cutoff.getDate() - 30);
+ cutoff.setDate(cutoff.getDate() - SNAPSHOT_RETENTION_DAYS);
  const minIso = getLocalIsoDate(cutoff);
  const byDate = {};
  (snaps || []).forEach(s => {
  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || '')) return;
- if (s.date >= minIso) byDate[s.date] = s;
+ if (s.date >= minIso) byDate[s.date] = compactSnapshotEntry(s);
  });
- return Object.values(byDate).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+ return Object.values(byDate)
+ .filter(Boolean)
+ .sort((a, b) => b.date.localeCompare(a.date))
+ .slice(0, SNAPSHOT_RETENTION_DAYS);
 }
 
 function mergeSnapshots(localList, cloudList) {
@@ -2769,65 +2837,27 @@ function mergeSnapshots(localList, cloudList) {
 
 function captureDailySnapshot(notify = false, silentSave = false) {
  const today = getLocalIsoDate();
- const totalStock = state.drugs.reduce((sum, d) => sum + (parseInt(d.stock) || 0), 0);
- const lowItems = state.drugs.filter(d => d.stock < d.safetyStock).map(d => ({
- name: d.name,
- location: d.location || '',
- stock: d.stock,
- safetyStock: d.safetyStock,
- shortage: Math.max(0, d.safetyStock - d.stock)
- }));
- const zeroStockItems = state.drugs.filter(d => (parseInt(d.stock) || 0) === 0).map(d => ({
- name: d.name,
- location: d.location || '',
- safetyStock: d.safetyStock
- }));
- const todayTx = (state.transactions || []).filter(t => parseTxIsoDate(t) === today);
+ let totalStock = 0;
+ let lowCount = 0;
+ let zeroCount = 0;
  const compactDrugs = state.drugs.map(d => {
- const drugBarcodes = Object.entries(state.barcodes || {})
- .filter(([, info]) => info && info.drugName === d.name)
- .map(([code, info]) => info.brand ? `${info.brand}:${code}` : code)
- .join('；');
- return {
- id: d.id || '',
- name: d.name,
- zhuyin: d.zhuyin || '',
- type: d.type || '',
- location: d.location || '',
- stock: parseInt(d.stock) || 0,
- safetyStock: parseInt(d.safetyStock) || 0,
- category: d.category || '',
- dept: d.dept || '',
- aliases: Array.isArray(d.aliases) ? [...d.aliases] : [],
- brands: Array.isArray(d.brands) ? [...d.brands] : [],
- inboundDate: getDrugInboundDate(d) || '',
- earliestExpiry: getEarliestExpiry(d) || '',
- allExpiries: formatAllExpiries(d) || '',
- halfYearIn: getDrugHalfYearTx(d.name, today).inSummary,
- halfYearOut: getDrugHalfYearTx(d.name, today).outSummary,
- barcodes: drugBarcodes,
- brandSummary: getBrandStockSummary(d).map,
- batches: Array.isArray(d.batches) ? d.batches.map(b => ({
- brand: b.brand || '',
- expiry: b.expiry || '',
- qty: parseInt(b.qty) || 0,
- lot: b.lot || '',
- inboundDate: b.inboundDate || ''
- })) : [],
- prices: d.prices ? { ...d.prices } : {}
- };
+ const st = parseInt(d.stock) || 0;
+ const sf = parseInt(d.safetyStock) || 0;
+ totalStock += st;
+ if (st < sf) lowCount++;
+ if (st === 0) zeroCount++;
+ return compactSnapshotDrug(d);
  });
+ const todayTxCount = (state.transactions || []).filter(t => parseTxIsoDate(t) === today).length;
 
  const snap = {
  date: today,
  updatedAt: Date.now(),
  drugCount: state.drugs.length,
  totalStock,
- lowCount: lowItems.length,
- zeroCount: zeroStockItems.length,
- lowItems,
- zeroStockItems,
- todayTxCount: todayTx.length,
+ lowCount,
+ zeroCount,
+ todayTxCount,
  drugs: compactDrugs
  };
 
@@ -2847,7 +2877,7 @@ function populateSnapshotDropdown(preferredDate = '') {
  state.dailySnapshots = pruneOldSnapshots(state.dailySnapshots || []);
  const list = state.dailySnapshots;
  if (!list.length) {
- sel.innerHTML = '<option value="">尚無近 30 天快照</option>';
+ sel.innerHTML = '<option value="">尚無近 7 天快照</option>';
  return;
  }
  const curVal = preferredDate || sel.value || list[0].date;
@@ -2873,9 +2903,7 @@ function renderSnapshotDetail() {
  const nonZeroDrugs = (snap.drugs || []).filter(d => (d.stock || 0) > 0);
 
  const topBreakdown = nonZeroDrugs.slice(0, 25).map(d => {
- const bMap = (d.brandSummary && typeof d.brandSummary === 'object')
- ? d.brandSummary
- : (!Array.isArray(d.brands) && d.brands && typeof d.brands === 'object' ? d.brands : {});
+ const bMap = getSnapshotDrugBrandMap(d);
  const bStr = Object.keys(bMap).length
  ? '（' + Object.entries(bMap).map(([k, v]) => `${k} ${v}`).join('、') + '）'
  : '';
@@ -2914,6 +2942,14 @@ function exportSnapshotCSV() {
  ];
  let csv = '\uFEFF' + headers.join(',') + '\n';
 
+ // Pre-index barcodes by drugName for fast CSV export
+ const barcodesByDrug = {};
+ Object.entries(state.barcodes || {}).forEach(([code, info]) => {
+ if (!info || !info.drugName) return;
+ if (!barcodesByDrug[info.drugName]) barcodesByDrug[info.drugName] = [];
+ barcodesByDrug[info.drugName].push(info.brand ? `${info.brand}:${code}` : code);
+ });
+
  snap.drugs.forEach(d => {
  const stock = parseInt(d.stock) || 0;
  const safety = parseInt(d.safetyStock) || 0;
@@ -2921,25 +2957,20 @@ function exportSnapshotCSV() {
  const status = stock === 0 ? '零庫存' : (stock < safety ? '缺貨' : '正常');
  const liveDrug = state.drugs.find(x => (d.id && x.id === d.id) || x.name === d.name);
 
- const bMap = (d.brandSummary && typeof d.brandSummary === 'object')
- ? d.brandSummary
- : (!Array.isArray(d.brands) && d.brands && typeof d.brands === 'object' ? d.brands : {});
+ const bMap = getSnapshotDrugBrandMap(d);
  const bDetail = Object.keys(bMap).length
  ? Object.entries(bMap).map(([k, v]) => `${k} ${v}罐`).join('、')
  : '';
 
  const aliases = Array.isArray(d.aliases) ? d.aliases : (liveDrug && Array.isArray(liveDrug.aliases) ? liveDrug.aliases : []);
  const brandsArr = Array.isArray(d.brands) ? d.brands : (liveDrug && Array.isArray(liveDrug.brands) ? liveDrug.brands : Object.keys(bMap));
- const batchesArr = Array.isArray(d.batches) ? d.batches : (liveDrug && Array.isArray(liveDrug.batches) ? liveDrug.batches : []);
+ const batchesArr = Array.isArray(d.batches) ? d.batches : [];
  const pricesObj = (d.prices && Object.keys(d.prices).length) ? d.prices : (liveDrug && liveDrug.prices ? liveDrug.prices : {});
  const tempDrugForExp = { name: d.name || '', batches: batchesArr, inboundDate: d.inboundDate || '' };
  const inboundStr = d.inboundDate || (liveDrug ? getDrugInboundDate(liveDrug) : '') || '';
  const earliestStr = d.earliestExpiry || getEarliestExpiry(tempDrugForExp) || '';
  const allExpStr = d.allExpiries || formatAllExpiries(tempDrugForExp) || '';
- const codesStr = d.barcodes || (liveDrug ? Object.entries(state.barcodes || {})
- .filter(([, info]) => info && info.drugName === liveDrug.name)
- .map(([code, info]) => info.brand ? `${info.brand}:${code}` : code)
- .join('；') : '');
+ const codesStr = d.barcodes || (barcodesByDrug[d.name || ''] || []).join('；');
 
  const hySnap = getDrugHalfYearTx(d.name || '', snap.date);
  const hyInStr = d.halfYearIn || hySnap.inSummary;
@@ -3993,7 +4024,7 @@ function flushPushStateToCloud() {
  licenses: state.licenses,
  transactions: (state.transactions || []).slice(0, 300),
  discounts: state.discounts,
- dailySnapshots: (state.dailySnapshots || []).slice(0, 30),
+ dailySnapshots: pruneOldSnapshots(state.dailySnapshots || []),
  emailConfig: state.emailConfig || defaultEmailConfig(),
  _updatedAt: nowTs,
  _updatedBy: CLIENT_ID
@@ -4168,27 +4199,47 @@ function onLicenseInput(val) {
  }
 }
 
+let _baseLicenseIndex = null;
+function getBaseLicenseIndex() {
+ if (_baseLicenseIndex) return _baseLicenseIndex;
+ _baseLicenseIndex = new Map();
+ const base = (INITIAL_DB && INITIAL_DB.licenses) ? INITIAL_DB.licenses : {};
+ for (const k of Object.keys(base)) {
+ const v = base[k];
+ const kDigits = String(k).replace(/\D/g, '').slice(-5).padStart(5, '0');
+ if (kDigits && !_baseLicenseIndex.has(kDigits)) _baseLicenseIndex.set(kDigits, v);
+ if (v && v.licenseNo) {
+ const licDigits = String(v.licenseNo).replace(/\D/g, '').slice(-5).padStart(5, '0');
+ if (licDigits && !_baseLicenseIndex.has(licDigits)) _baseLicenseIndex.set(licDigits, v);
+ }
+ }
+ return _baseLicenseIndex;
+}
+
 function findLicenseRecord(rawInput) {
  const trimmed = (rawInput || '').trim();
  const digits = trimmed.replace(/\D/g, '');
  if (!digits) return null;
  const code5 = digits.slice(-5).padStart(5, '0');
  const codeTrim = String(parseInt(code5, 10));
- const pools = [state && state.licenses, INITIAL_DB && INITIAL_DB.licenses].filter(Boolean);
- for (const pool of pools) {
+ const customPool = (state && state.licenses) ? state.licenses : null;
+ const basePool = (INITIAL_DB && INITIAL_DB.licenses) ? INITIAL_DB.licenses : null;
+ for (const pool of [customPool, basePool]) {
+ if (!pool) continue;
  if (pool[code5]) return { code5, hit: pool[code5] };
  if (pool[codeTrim]) return { code5, hit: pool[codeTrim] };
  if (pool[digits]) return { code5, hit: pool[digits] };
  }
- for (const pool of pools) {
- for (const [k, v] of Object.entries(pool)) {
+ if (customPool) {
+ for (const k of Object.keys(customPool)) {
+ const v = customPool[k];
  const kDigits = String(k).replace(/\D/g, '').slice(-5).padStart(5, '0');
  const licDigits = (v && v.licenseNo) ? String(v.licenseNo).replace(/\D/g, '').slice(-5).padStart(5, '0') : '';
- if (kDigits === code5 || (licDigits && licDigits === code5)) {
- return { code5, hit: v };
+ if (kDigits === code5 || (licDigits && licDigits === code5)) return { code5, hit: v };
  }
  }
- }
+ const baseIdx = getBaseLicenseIndex();
+ if (baseIdx.has(code5)) return { code5, hit: baseIdx.get(code5) };
  return null;
 }
 
