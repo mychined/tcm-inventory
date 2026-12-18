@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=xgXuhMDCVJPLIjoeDhzDv-E7wSnkqBhDUaFHX3sKeSrQGkHPBk_SU6dUL_8SwNRF86zELVQfTUki2UDbKgLgSzJR0Fv1hlsLYZXe9EO_WtjpfinarDon9GaTY1uv1jQsaF0iucHnM1RJnFqD1GmEG6ec_Uj2cNpu-0K2-ACxtWgw2mitBKLSQhB5wK78BbR63NpKkcsQaKCMeJPAbFNJpnqYdStUS2nh5Grb51NmYYLUar8o3nPpdmOoIlNmQYTQ4r0yYM27WEUPVNY2us7YoaYduaMyf0DoUGtRWL8jN-KbFzXeWM6qkzwu07diS4sd" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=dKuLXZqK6XLnb6hHvANNUjJ-EwSuymLqG9kdDgOJbbsddMsUxshb9ejJpCQmO2cFUesIwnLk37RqTclS9BVGHkw6q_Jecrgh2Lu_u529GNw6uRjyKfOo6sDFOqYvNQjd3VhZcfNCPDJEXGMr5tWd-DFezjvrOYuZN-lhC6atybRvpN_KE5dv0fIcYbHKM9Z1A4KkCDJOJle7WxLMQ69W78K4aXPYt5LU_HkkVYno5HhAEgZW4MtDvutRk3-eygjS8va-IyK8hqb85pwr1T-0OPpkkoisT_lfVwykUZ0wZj1V8jmVBiFuB-cZOCsUeaKu" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -4531,7 +4531,8 @@ window.addEventListener('DOMContentLoaded', function() {
   if (btn && !btn.dataset.guardBound) {
     btn.dataset.guardBound = '1';
     btn.addEventListener('click', function() {
-      if (typeof window.verifyGatePasscode !== 'function') {
+      setTimeout(function() {
+        if (!document.body.classList.contains('logged-out')) return;
         var inp = document.getElementById('gatePasscodeInput');
         var val = (inp ? inp.value : '').trim();
         var fallbackCodes = {
@@ -4547,6 +4548,7 @@ window.addEventListener('DOMContentLoaded', function() {
             localStorage.setItem('tcm_passcode_role_v5', entry.role);
           } catch (e) {}
           document.body.classList.remove('logged-out');
+          if (inp) inp.value = '';
           var toast = document.getElementById('toast');
           if (toast) {
             toast.textContent = '🔓 已以「' + entry.name + '」身分登入（備援模式）';
@@ -4562,7 +4564,7 @@ window.addEventListener('DOMContentLoaded', function() {
           }
           if (inp) { inp.value = ''; inp.focus(); }
         }
-      }
+      }, 60);
     });
   }
 });
