@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=TRqFhCDen1grpAFZnzgoCvMhg9iDbnYbzBQ-QcI5cGCk9KpbsJdMyXUnkRgjN583EzFZYSbnIwa4ti0f0akSVIQb1lEdXIXa4kwZ-U1XCubqYwLIqDJNDH0gItZB2m41E5eLqGxf7c8I1pNWYenVlm9-iz5ryH2LyemvAgE3IpIle2eCYBg1zR6R9wV53qi4JrxZZyBFtjJQBe90_YPRqqI27Vzr6RmTaUWOw1uE33n35l1kMGNoz46sKo_onb9kbY7KJxtkawN79I21nW4C4D3BPFkIhdCTk4eytG_CYtFog2CWpABZJD4RnVNDvspF" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=x2TR9YcUtRTE878TUHUc4Gwj413Xm_Wl09LrMsGY3mSvyStILZ-ygSrdnYJT9SYQhItL1iQ1o55OnippXDKfNZZlFzCeF4PWEyAdCiJklwvbfJ0lZJ_-yrqndZSULDW4onT8HlXst6od31ltYo8iWrIVHQH0QVd7hoO4iTepLoaadPJBdnk051Aqu-xB6t9550i2gitRQygRlmRFsAEbq7Jh3Sn8noPn6Du3b9hBGMDrGf3AjmL6CZKmQkLZnReee1qLkaeYFGou1PauRD7N7v5B5bmwXOj6Qx6zRTGN2REkAwuNqhq7cWNM7d3whmt2" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -327,6 +327,16 @@
  <button class="btn" onclick="handleScan(document.getElementById('manualInput').value)">解析</button>
  </div>
  </div>
+
+ <div style="margin-top:12px; border-top:1px dashed var(--border); padding-top:10px;">
+ <div style="font-size:12px; color:var(--muted); font-weight:600;">⚡ 快速測試（模擬三種廠牌藥罐）：</div>
+ <div class="demo-chips">
+ <span class="chip" onclick="handleScan('4719869392497,P16119,2029/06/09,KG357002,200G')">🟢 港香蘭 QR（含效期）</span>
+ <span class="chip" onclick="handleScan('4715688215627|073826005290703K')">🔵 科達 雙條碼（含效期）</span>
+ <span class="chip" onclick="handleScan('471967410687625022433 20250224202802241311 G200 TWA 000000200')">🟡 順天堂 QR（含製造+效期）</span>
+ <span class="chip" onclick="handleScan('4712765594675')">🟠 正揚 純13碼（觸發效期掃描）</span>
+ </div>
+ </div>
  </div>
 
  <!-- Last Scanned Result Card -->
@@ -351,7 +361,7 @@
  <span>有效日期：<strong id="resExp" style="color:var(--primary);">-</strong></span>
  <button class="btn btn-outline btn-sm" onclick="openExpiryModal()">📷 掃描/修改效期</button>
  </div>
- <div id="resStockBatchesBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1;"></div>
+ <div id="resOutBatchesBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1;"></div>
  </div>
 
  <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
@@ -1096,8 +1106,8 @@ function setMode(mode) {
  btn.className = 'btn btn-danger btn-block';
  }
  if (currentScan) {
- const drug = state.drugs.find(d => d.name === currentScan.drugName);
- if (drug) renderScanStockBatches(drug);
+ const d = state.drugs.find(x => x.name === currentScan.drugName);
+ if (d) renderOutBatchDeductList(d);
  }
 }
 
@@ -1234,46 +1244,6 @@ function handleScan(raw) {
  }
 }
 
-function renderScanStockBatches(drug) {
- const box = document.getElementById('resStockBatchesBox');
- if (!box) return;
- const hasScanExp = Boolean(currentScan && currentScan.exp);
- const batches = Array.isArray(drug.batches) ? drug.batches : [];
- const activeBatches = batches
- .map((b, idx) => ({ ...b, _idx: idx }))
- .filter(b => (parseInt(b.qty, 10) || 0) > 0);
-
- if (currentMode === 'OUT' && !hasScanExp) {
- box.style.display = 'block';
- if (!activeBatches.length) {
- box.innerHTML = `<div style="font-size:12px; color:var(--muted);">庫存內尚無分廠／效期批號紀錄（總庫存 ${drug.stock} 罐）。</div>`;
- return;
- }
- const rowsHtml = activeBatches.map(b => {
- const expText = b.expiry || '無效期';
- const brandText = b.brand || '未指定';
- const qtyNum = parseInt(b.qty, 10) || 0;
- return `
- <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px dashed #e2e8f0;">
- <div style="font-size:12px; color:#334155;">
- <span class="pill pill-brand" style="margin-right:4px;">${brandText}</span>
- <strong>效期：${expText}</strong>
- <span style="color:var(--muted);">（剩 ${qtyNum} 罐）</span>
- </div>
- <button type="button" class="btn btn-danger btn-xs" onclick="deductScanBatchOne(${b._idx})">庫存扣一</button>
- </div>`;
- }).join('');
- box.innerHTML = `
- <div style="font-size:12px; font-weight:700; color:#991b1b; margin-bottom:4px;">
- 📦 掃描未抓到效期，請選擇庫存廠牌與期限扣一：
- </div>
- ${rowsHtml}`;
- } else {
- box.style.display = 'none';
- box.innerHTML = '';
- }
-}
-
 function renderScanResult(drug) {
  document.getElementById('resultCard').style.display = 'block';
  document.getElementById('resBrand').textContent = currentScan.brand;
@@ -1289,12 +1259,53 @@ function renderScanResult(drug) {
  }
  document.getElementById('resExp').textContent = currentScan.exp || '未設定（點右側掃描）';
  document.getElementById('resQty').value = 1;
- renderScanStockBatches(drug);
+ renderOutBatchDeductList(drug);
 }
 
-function reloadAndStartScan() {
+function renderOutBatchDeductList(drug) {
+ const box = document.getElementById('resOutBatchesBox');
+ if (!box) return;
+ const noScannedExp = !(currentScan && currentScan.exp);
+ if (currentMode !== 'OUT' || !noScannedExp || !drug) {
+ box.style.display = 'none';
+ box.innerHTML = '';
+ return;
+ }
+ const batches = (Array.isArray(drug.batches) ? drug.batches : [])
+ .filter(b => (parseInt(b.qty) || 0) > 0)
+ .sort((a, b) => (a.expiry || '9999-99-99').localeCompare(b.expiry || '9999-99-99'));
+
+ if (!batches.length) {
+ box.style.display = 'block';
+ box.innerHTML = `<div style="font-size:12px; color:var(--muted);">目前庫存內無分廠效期批號明細（總庫存 ${drug.stock} 罐），可直接按下方「確認扣除領藥」。</div>`;
+ return;
+ }
+
+ const rowsHtml = batches.map((b, idx) => {
+ const br = (b.brand || '未指定').replace(/'/g, "\'");
+ const exp = (b.expiry || '無效期').replace(/'/g, "\'");
+ const qty = parseInt(b.qty) || 0;
+ return `
+ <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:5px; font-size:12px;">
+ <div style="min-width:0;">
+ <strong>${b.brand || '未指定'}</strong> · 效期 <strong>${b.expiry || '無效期'}</strong> <span style="color:var(--muted);">（剩 ${qty} 罐）</span>
+ </div>
+ <button type="button" class="btn btn-danger btn-xs" onclick="deductScanBatchOne('${br}', '${exp}', ${idx})">庫存扣一</button>
+ </div>`;
+ }).join('');
+
+ box.style.display = 'block';
+ box.innerHTML = `<div style="font-size:11px; font-weight:700; color:#991b1b; margin-bottom:4px;">未抓到掃描效期，請選擇庫存廠牌與期限扣 1 罐：</div>${rowsHtml}`;
+}
+
+function reloadIntoOutScanMode(toastMsg) {
+ captureDailySnapshot(false, true);
+ saveState(true);
+ playConfirmSound();
+ if (toastMsg) showToast(toastMsg);
  try {
  sessionStorage.setItem('tcm_reopen_scan_after_reload_v5', '1');
+ sessionStorage.setItem('tcm_reopen_scan_mode_v5', 'OUT');
  localStorage.setItem(ACTIVE_TAB_KEY, 'scan');
  } catch (e) {}
  const finishReload = () => {
@@ -1310,24 +1321,25 @@ function reloadAndStartScan() {
  }
 }
 
-function deductScanBatchOne(batchIdx) {
+function deductScanBatchOne(brand, expiry, batchIdx) {
  if (!requireUnlock()) return;
  if (!currentScan) return;
  const drug = state.drugs.find(d => d.name === currentScan.drugName);
  if (!drug) return;
- if (!Array.isArray(drug.batches) || !drug.batches[batchIdx]) {
- showToast('找不到該批號紀錄');
- return;
- }
- const target = drug.batches[batchIdx];
- const curQty = parseInt(target.qty, 10) || 0;
- if (curQty <= 0) {
+
+ if (!Array.isArray(drug.batches)) drug.batches = [];
+ const sorted = drug.batches
+ .filter(b => (parseInt(b.qty) || 0) > 0)
+ .sort((a, b) => (a.expiry || '9999-99-99').localeCompare(b.expiry || '9999-99-99'));
+ const target = sorted[batchIdx] || drug.batches.find(b => (b.brand || '未指定') === brand && (b.expiry || '無效期') === expiry && (parseInt(b.qty) || 0) > 0);
+ if (!target || (parseInt(target.qty) || 0) <= 0) {
  showToast('此批號庫存已為 0');
  return;
  }
- target.qty = Math.max(0, curQty - 1);
- drug.batches = drug.batches.filter(b => (parseInt(b.qty, 10) || 0) > 0);
- drug.stock = Math.max(0, (parseInt(drug.stock, 10) || 0) - 1);
+
+ target.qty = Math.max(0, (parseInt(target.qty) || 0) - 1);
+ drug.batches = drug.batches.filter(b => (parseInt(b.qty) || 0) > 0);
+ drug.stock = Math.max(0, (parseInt(drug.stock) || 0) - 1);
 
  const nowObj = new Date();
  const isoDate = getLocalIsoDate(nowObj);
@@ -1339,20 +1351,16 @@ function deductScanBatchOne(batchIdx) {
  ts: nowObj.getTime(),
  type: 'OUT',
  drugName: drug.name,
- brand: target.brand || currentScan.brand || '未指定',
+ brand: target.brand || brand || '未指定',
  qty: 1,
  remainingStock: drug.stock,
- expiry: target.expiry || '-',
+ expiry: target.expiry || expiry || '-',
  location: drug.location || '-',
  actorName,
  actorRole
  });
 
- captureDailySnapshot(false, true);
- saveState(true);
- playConfirmSound();
- showToast(`扣除完成：${drug.name}（${target.brand || '-'} · ${target.expiry || '無效期'}）-1 罐`);
- reloadAndStartScan();
+ reloadIntoOutScanMode(`扣除完成：${drug.name}（${target.brand || brand} · ${target.expiry || expiry}）-1 罐`);
 }
 
 function adjQty(delta) {
@@ -1433,7 +1441,22 @@ function confirmTransaction() {
  saveState(true);
  playConfirmSound();
  showToast(`${currentMode === 'IN' ? '進貨' : '扣除'}完成：${drug.name} ${currentMode === 'IN' ? '+' : '-'}${qty} 罐`);
- reloadAndStartScan();
+ try {
+ sessionStorage.setItem('tcm_reopen_scan_after_reload_v5', '1');
+ sessionStorage.setItem('tcm_reopen_scan_mode_v5', currentMode);
+ localStorage.setItem(ACTIVE_TAB_KEY, 'scan');
+ } catch (e) {}
+ const finishReload = () => {
+ setTimeout(() => {
+ window.location.reload();
+ }, 320);
+ };
+ if (fbRef && fbConnected) {
+ clearTimeout(_fbPushTimer);
+ Promise.resolve(flushPushStateToCloud()).then(finishReload).catch(finishReload);
+ } else {
+ finishReload();
+ }
 }
 
 // --- EXPIRY OCR MODAL ---
@@ -4382,6 +4405,7 @@ function completeLoginWithEntry(val, entry) {
  let savedTab = 'scan';
  try { savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan'; } catch (e) {}
  switchTab(savedTab);
+ if (reopenMode === 'IN' || reopenMode === 'OUT') { setMode(reopenMode); }
  showToast(`🔓 已以「${entry.name}」身分登入（${getRoleLabel(entry.role)}）`);
 }
 
@@ -4452,10 +4476,13 @@ try {
  updateSortButtons();
  let savedTab = 'scan';
  let shouldReopenCam = false;
+ let reopenMode = '';
  try {
  shouldReopenCam = (sessionStorage.getItem('tcm_reopen_scan_after_reload_v5') === '1');
  if (shouldReopenCam) {
+ reopenMode = sessionStorage.getItem('tcm_reopen_scan_mode_v5') || '';
  sessionStorage.removeItem('tcm_reopen_scan_after_reload_v5');
+ sessionStorage.removeItem('tcm_reopen_scan_mode_v5');
  savedTab = 'scan';
  } else {
  savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan';
