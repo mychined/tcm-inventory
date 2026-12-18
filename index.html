@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=v-PoZ_ZgqBYpe4Km24r3lr1Mh_f6tNgNobMumEpxzCt34yg2xUgAjwdFYJffXyZzvEXCCH5fk3Pt5oShpC7ba-JdZUDSNuU4MwANY_-CxaoCHKnTEdUMHfFhhN8fKgnNP6mcPl2ICm15AV2CIrlBYacwjV7J6wKCCdfze4u8vzuU0fnQR9yiJmMPCNymtBMebosLtWAyqtbg-ta1tITW2Du3yQujOizVh_wTa8fkoVw4COR5ctlf_6XNA0OlwjVvMf_BAteZd2pZSJSuCfZTU94yuP4ZDp_ZP4QK1H372MPmgQpheuahp91RMvtT26fi" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=KxljO15hX0_BSyq7MIVUZoDmaVjL3BAYSjEKOhe2tWrJUsnWLniLiP41SLwE8GO6mcYy2zD64au2SrVN_TiaBILheRlJ0wKWnvq245uvimucZJfKJmujcAbsM8LbuedgZyOxb8OkeUImJ-qx6GPJ2WOT2qrJs_OSVoV1J5U5Of7RKzFjUJIcARdGrvUx3M7CilDY4ikPc2JULFWClRCVSHIpzPXmDTAfXAOb7ppk_1MLGrpWHDlgSGp55iOptJxHwB5HxR9tcA9RTRilXe9taCYy92XV85rjzDMEAASadUgIZtuoFbo1IHvT_b2pUt-M" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -401,6 +401,11 @@
  <button class="btn btn-ghost btn-sm" id="flt-fu" onclick="setFilter('fu')">複方</button>
  <button class="btn btn-ghost btn-sm" id="flt-dan" onclick="setFilter('dan')">單方</button>
  <button class="btn btn-ghost btn-sm" id="flt-batch" onclick="setFilter('batch')">📅 有效期</button>
+ <span style="display:inline-flex; align-items:center; gap:3px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:2px 6px;">
+ <button type="button" class="btn btn-ghost btn-xs" id="flt-expiring" onclick="setFilter('expiring')">⏳ 近幾月過期</button>
+ <input id="expiringMonthsInput" type="number" min="1" max="60" value="6" onchange="onExpiringMonthsChange(this.value)" title="設定查詢未來幾個月內會過期（預設 6 個月）" style="width:44px; padding:2px 4px; font-size:12px; font-weight:700; text-align:center; border:1px solid #cbd5e1; border-radius:6px;" />
+ <span style="font-size:11px; color:var(--muted); font-weight:600;">月</span>
+ </span>
  </div>
 
  <div class="toolbar-row" style="border-top:1px dashed var(--border); padding-top:8px;">
@@ -988,6 +993,11 @@ function loadState() {
  initFreshState();
  }
  try { captureDailySnapshot(false, true); } catch (e) {}
+ try {
+ const savedM = parseInt(localStorage.getItem(EXPIRING_MONTHS_KEY), 10);
+ const inp = document.getElementById('expiringMonthsInput');
+ if (inp && !isNaN(savedM) && savedM >= 1) inp.value = Math.min(60, savedM);
+ } catch (e) {}
  updateHeaderAndStats();
 }
 
@@ -1357,12 +1367,64 @@ function quickFilterAndSort(flt, srt) {
  setFilter(flt, false); currentSort = srt; sortAsc = (srt === 'shortage') ? false : true;
  updateSortButtons(); renderInventory();
 }
+const EXPIRING_MONTHS_KEY = 'tcm_expiring_months_v5';
+
+function getExpiringMonths() {
+ const inp = document.getElementById('expiringMonthsInput');
+ let m = inp ? parseInt(inp.value, 10) : NaN;
+ if (isNaN(m) || m < 1) {
+ try { m = parseInt(localStorage.getItem(EXPIRING_MONTHS_KEY), 10); } catch (e) {}
+ }
+ if (isNaN(m) || m < 1) m = 6;
+ m = Math.min(60, Math.max(1, m));
+ if (inp && parseInt(inp.value, 10) !== m) inp.value = m;
+ return m;
+}
+
+function getExpiryDeadlineIso(months = null) {
+ const m = (months === null || months === undefined) ? getExpiringMonths() : Math.min(60, Math.max(1, parseInt(months, 10) || 6));
+ const now = new Date();
+ now.setHours(0, 0, 0, 0);
+ const deadline = new Date(now.getFullYear(), now.getMonth() + m, now.getDate());
+ return getLocalIsoDate(deadline);
+}
+
+function isDrugExpiringWithinMonths(drug, months = null) {
+ if (!drug || (parseInt(drug.stock) || 0) <= 0) return false;
+ const deadlineIso = getExpiryDeadlineIso(months);
+ const todayIso = getLocalIsoDate();
+ const batches = Array.isArray(drug.batches) ? drug.batches : [];
+ if (batches.length) {
+ return batches.some(b => {
+ const q = parseInt(b.qty) || 0;
+ const exp = (b.expiry || '').trim();
+ return q > 0 && exp && exp <= deadlineIso;
+ });
+ }
+ const earliest = getEarliestExpiry(drug);
+ return Boolean(earliest && earliest <= deadlineIso && earliest >= todayIso);
+}
+
+function onExpiringMonthsChange(val) {
+ const m = Math.min(60, Math.max(1, parseInt(val, 10) || 6));
+ const inp = document.getElementById('expiringMonthsInput');
+ if (inp) inp.value = m;
+ try { localStorage.setItem(EXPIRING_MONTHS_KEY, String(m)); } catch (e) {}
+ if (currentFilter === 'expiring') {
+ renderInventory();
+ } else {
+ setFilter('expiring', true);
+ }
+}
+
 function setFilter(f, doRender = true) {
  currentFilter = f;
  ['all', 'low', 'fu', 'dan', 'batch'].forEach(k => {
  const el = document.getElementById('flt-' + k);
  if (el) el.className = 'btn btn-ghost btn-sm' + (f === k ? ' active' : '');
  });
+ const expBtn = document.getElementById('flt-expiring');
+ if (expBtn) expBtn.className = 'btn btn-ghost btn-xs' + (f === 'expiring' ? ' active' : '');
  if (doRender) renderInventory();
 }
 function setSort(srt) {
@@ -1395,6 +1457,7 @@ function renderInventory() {
  if (currentFilter === 'fu' && d.type !== '複') return false;
  if (currentFilter === 'dan' && d.type !== '單') return false;
  if (currentFilter === 'batch' && !getEarliestExpiry(d)) return false;
+ if (currentFilter === 'expiring' && !isDrugExpiringWithinMonths(d)) return false;
  if (!q) return true;
  return d.name.toLowerCase().includes(q) ||
  (d.aliases && d.aliases.some(a => a.toLowerCase().includes(q))) ||
@@ -2449,6 +2512,8 @@ function captureDailySnapshot(notify = false, silentSave = false) {
  inboundDate: getDrugInboundDate(d) || '',
  earliestExpiry: getEarliestExpiry(d) || '',
  allExpiries: formatAllExpiries(d) || '',
+ halfYearIn: getDrugHalfYearTx(d.name, today).inSummary,
+ halfYearOut: getDrugHalfYearTx(d.name, today).outSummary,
  barcodes: drugBarcodes,
  brandSummary: getBrandStockSummary(d).map,
  batches: Array.isArray(d.batches) ? d.batches.map(b => ({
@@ -2534,6 +2599,9 @@ function renderSnapshotDetail() {
  <div style="font-size:11px; color:var(--muted); margin-bottom:6px;">
  當日異動：進貨 ${inList.reduce((a,b)=>a+(b.qty||0),0)} 罐（${inList.length} 筆）、領藥扣除 ${outList.reduce((a,b)=>a+(b.qty||0),0)} 罐（${outList.length} 筆）。
  </div>
+ <div style="font-size:11px; color:var(--muted); margin-bottom:6px;">
+ 近半年（${getHalfYearCutoffIso(snap.date)} ～ ${snap.date}）累計：進貨 ${snap.halfYearInTotal ?? ((state.transactions||[]).filter(t=>t.type==='IN'&&parseTxIsoDate(t)>=getHalfYearCutoffIso(snap.date)&&parseTxIsoDate(t)<=snap.date).reduce((a,b)=>a+(b.qty||0),0))} 罐、扣除領藥 ${snap.halfYearOutTotal ?? ((state.transactions||[]).filter(t=>t.type==='OUT'&&parseTxIsoDate(t)>=getHalfYearCutoffIso(snap.date)&&parseTxIsoDate(t)<=snap.date).reduce((a,b)=>a+(b.qty||0),0))} 罐。
+ </div>
  <div style="font-size:11px; font-weight:700; color:var(--primary-dark); margin-bottom:4px;">有庫存藥品明細（共 ${nonZeroDrugs.length} 項，顯示前 ${Math.min(nonZeroDrugs.length, 25)} 項）：</div>
  <div class="brand-pills">${topBreakdown || '<span style="color:var(--muted);">目前無庫存品項</span>'}</div>
  `;
@@ -2549,7 +2617,7 @@ function exportSnapshotCSV() {
 
  const headers = [
  '快照日期','藥品ID','藥品名','單複方','注音','儲位','當日庫存','安全庫存','缺貨數','狀態',
- '分類','常用科別','別名','建檔廠牌','入庫日期','最早有效日期','全部有效日期與批號','綁定條碼','各廠牌庫存明細',
+ '分類','常用科別','別名','建檔廠牌','入庫日期','最早有效日期','全部有效日期與批號','近半年進貨入庫紀錄','近半年扣除領藥紀錄','綁定條碼','各廠牌庫存明細',
  '科達牌價','正揚牌價','天一牌價','勝昌牌價','港香蘭牌價',
  '批號效期明細JSON','完整價目JSON'
  ];
@@ -2582,6 +2650,9 @@ function exportSnapshotCSV() {
  .map(([code, info]) => info.brand ? `${info.brand}:${code}` : code)
  .join('；') : '');
 
+ const hySnap = getDrugHalfYearTx(d.name || '', snap.date);
+ const hyInStr = d.halfYearIn || hySnap.inSummary;
+ const hyOutStr = d.halfYearOut || hySnap.outSummary;
  const row = [
  snap.date,
  d.id || (liveDrug ? liveDrug.id : ''),
@@ -2600,6 +2671,8 @@ function exportSnapshotCSV() {
  inboundStr,
  earliestStr,
  allExpStr,
+ hyInStr,
+ hyOutStr,
  codesStr,
  bDetail,
  pricesObj['科達'] ?? '',
@@ -3318,15 +3391,58 @@ function formatAllExpiries(drug) {
  return parts.join('；');
 }
 
+
+function getHalfYearCutoffIso(refIsoDate = '') {
+ const base = /^\d{4}-\d{2}-\d{2}$/.test(refIsoDate || '')
+ ? new Date(refIsoDate + 'T00:00:00')
+ : new Date();
+ const d = new Date(base.getFullYear(), base.getMonth() - 6, base.getDate());
+ return getLocalIsoDate(d);
+}
+
+function getDrugHalfYearTx(drugName, refIsoDate = '', txList = null) {
+ const endIso = /^\d{4}-\d{2}-\d{2}$/.test(refIsoDate || '') ? refIsoDate : getLocalIsoDate();
+ const startIso = getHalfYearCutoffIso(endIso);
+ const pool = Array.isArray(txList) ? txList : (state.transactions || []);
+ const matched = pool.filter(t => {
+ if (!t || t.drugName !== drugName) return false;
+ if (t.type !== 'IN' && t.type !== 'OUT') return false;
+ const td = parseTxIsoDate(t);
+ if (startIso && td < startIso) return false;
+ if (endIso && td > endIso) return false;
+ return true;
+ });
+ const inRecords = matched.filter(t => t.type === 'IN');
+ const outRecords = matched.filter(t => t.type === 'OUT');
+ const fmtList = (arr) => arr.map(t => {
+ const td = parseTxIsoDate(t);
+ const br = t.brand ? `${t.brand} ` : '';
+ const q = parseInt(t.qty) || 0;
+ const exp = (t.expiry && t.expiry !== '-') ? `[效:${t.expiry}]` : '';
+ const actor = t.actorName ? `(${t.actorName})` : '';
+ return `${td} ${br}${q}罐${exp}${actor}`;
+ }).join('；');
+ return {
+ startIso,
+ endIso,
+ inRecords,
+ outRecords,
+ inSummary: fmtList(inRecords),
+ outSummary: fmtList(outRecords)
+ };
+}
+
 function exportCSV() {
  if (!requireCsvPermission()) return;
  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
- let csv = '\uFEFF藥品ID,藥品名,注音,單複方,儲位,目前庫存,安全庫存,缺貨數,分類,常用科別,別名,建檔廠牌,入庫日期,最早有效日期,全部有效日期與批號,綁定條碼,科達牌價,正揚牌價,天一牌價,勝昌牌價,港香蘭牌價,批號效期明細JSON,完整價目JSON\n';
+ const todayIso = getLocalIsoDate();
+ let csv = '\uFEFF藥品ID,藥品名,注音,單複方,儲位,目前庫存,安全庫存,缺貨數,分類,常用科別,別名,建檔廠牌,入庫日期,最早有效日期,全部有效日期與批號,近半年進貨入庫紀錄,近半年扣除領藥紀錄,綁定條碼,科達牌價,正揚牌價,天一牌價,勝昌牌價,港香蘭牌價,批號效期明細JSON,完整價目JSON\n';
  state.drugs.forEach(d => {
  const need = Math.max(0, (parseInt(d.safetyStock) || 0) - (parseInt(d.stock) || 0));
  const inbound = getDrugInboundDate(d) || '';
  const earliest = getEarliestExpiry(d) || '';
  const allExp = formatAllExpiries(d);
+ const hy = getDrugHalfYearTx(d.name, todayIso);
  const p = d.prices || {};
  const codes = Object.entries(state.barcodes || {})
  .filter(([, info]) => info && info.drugName === d.name)
@@ -3352,6 +3468,8 @@ function exportCSV() {
  esc(inbound),
  esc(earliest),
  esc(allExp),
+ esc(hy.inSummary),
+ esc(hy.outSummary),
  esc(codes),
  p['科達'] ?? '',
  p['正揚'] ?? '',
