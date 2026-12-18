@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=IM2gRXedcaJyVUqkskxEJfw8ruODBrnwOypHU4t_XPExbqxurQ-UzgjgWfMWz5LhMWtd-j8irQshLr82Zb1QLqK9v_paomoRSctSNLwcsam4SKE586LRKAU4IoT9LfArLap1TkNGG198kKRt4Y2mzDmgH5C-zC_M1BWXE-iUN-8FmRjKui3m19VkipYwAkOAicig3wXF_gkwETN5xYy9iFZJr1Tt9f3fNk-FwJCw7fn-iqiMfpoHIb61x_wQMJtgIF9_gbfcNs-VbTM_ap9Q2unutJAt1PA2QWnrA84ku_r_uXjywFB4X_TBcJuWSzUo" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=9E9k8j8IP4Z_QkOsxDpxe2bkXO-xOyXbEtpIZUxq_-8P59dTSHxGLuKanfc1zYGN9FPEy6EK6gcknvLynxTKwOp9mtKRZzNllrJrGIZ13V1Bhb3Ke_qmGvP08sZi0y1oIBP5mR-y2lKTHBqihGaabx8EEY2DfXimjGHwSAjNbTO7TPWDnflpsvNQ3JOeSAK7wNSidOv8B6GbrDMpsncuc8re_Wfi4tnMJF5B_K9wgUQMqe5y5FhSFsmW4bY45vd9Srq7LhLEgIUfRtQwHvsg8h3eVNi-ZW7hq6fSbjJ7D_bx32p-wZ0rD1ZI2vqz0fzP" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -327,16 +327,6 @@
  <button class="btn" onclick="handleScan(document.getElementById('manualInput').value)">解析</button>
  </div>
  </div>
-
- <div style="margin-top:12px; border-top:1px dashed var(--border); padding-top:10px;">
- <div style="font-size:12px; color:var(--muted); font-weight:600;">⚡ 快速測試（模擬三種廠牌藥罐）：</div>
- <div class="demo-chips">
- <span class="chip" onclick="handleScan('4719869392497,P16119,2029/06/09,KG357002,200G')">🟢 港香蘭 QR（含效期）</span>
- <span class="chip" onclick="handleScan('4715688215627|073826005290703K')">🔵 科達 雙條碼（含效期）</span>
- <span class="chip" onclick="handleScan('471967410687625022433 20250224202802241311 G200 TWA 000000200')">🟡 順天堂 QR（含製造+效期）</span>
- <span class="chip" onclick="handleScan('4712765594675')">🟠 正揚 純13碼（觸發效期掃描）</span>
- </div>
- </div>
  </div>
 
  <!-- Last Scanned Result Card -->
@@ -653,7 +643,7 @@
  </div>
  <div id="ocrStatus" style="font-size:12px; color:var(--primary); margin-bottom:8px; min-height:18px;"></div>
  <label style="font-size:12px; color:var(--muted);">確認／手動調整有效日期：</label>
- <input id="modalExpInput" type="date" style="margin:4px 0 8px;" />
+ <input id="modalExpInput" type="text" inputmode="numeric" maxlength="8" placeholder="YYYYMMDD（例：20290609）" oninput="this.value=this.value.replace(/\D/g,'').slice(0,8)" style="margin:4px 0 8px; font-family:monospace; letter-spacing:2px;" />
  <div class="demo-chips" style="margin-bottom:12px;">
  <span class="chip" onclick="setQuickYears(2)">+2 年</span>
  <span class="chip" onclick="setQuickYears(3)">+3 年</span>
@@ -1447,7 +1437,23 @@ function confirmTransaction() {
 }
 
 // --- EXPIRY OCR MODAL ---
-async function openExpiryModal() {
+async function formatExpToYmd8(val) {
+ const d = String(val || '').replace(/\D/g, '');
+ if (d.length === 8) return d;
+ const m = String(val || '').match(/^(20\d{2})[\/\-]?(\d{1,2})[\/\-]?(\d{1,2})$/);
+ if (m) return `${m[1]}${m[2].padStart(2,'0')}${m[3].padStart(2,'0')}`;
+ return d;
+}
+function parseYmd8ToIso(val) {
+ const d = String(val || '').replace(/\D/g, '');
+ if (!/^\d{8}$/.test(d)) return '';
+ const y = Number(d.slice(0,4)), mo = Number(d.slice(4,6)), day = Number(d.slice(6,8));
+ if (mo < 1 || mo > 12 || day < 1 || day > 31) return '';
+ const dt = new Date(y, mo - 1, day);
+ if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== day) return '';
+ return `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;
+}
+function openExpiryModal() {
  document.getElementById('expiryModal').classList.add('open');
  document.getElementById('modalExpInput').value = currentScan?.exp || '';
  document.getElementById('ocrStatus').textContent = '';
@@ -1493,8 +1499,11 @@ function extractDateFromText(txt) {
 }
 
 function setQuickYears(yrs) {
- const d = new Date(); d.setFullYear(d.getFullYear() + yrs);
- document.getElementById('modalExpInput').value = d.toISOString().slice(0, 10);
+ const d = new Date();
+ d.setFullYear(d.getFullYear() + yrs);
+ const ymd8 = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+ const el = document.getElementById('modalExpInput');
+ if (el) el.value = ymd8;
 }
 
 function saveExpiryFromModal() {
