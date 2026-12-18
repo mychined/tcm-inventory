@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=t-rC-PZKS8aQDlPVqa10WFh6iEY1-Xx_F1-5S7cy-8G1eRqfCFlHrMNc-Re35nI7VdvLdP7jy-bH29dipLc1SPa1MqgxBjJLyvwTU_LXZhOgzvQjWkkyVN1cwDE0LhcDLGgbpEoeMRDPPFNnRtvpIX5Suf1i_cPxnJRZUFewZWynwdpYmhLgKD9V8SkV-zPGexFuUwnbuVS4LWMXhCSAOdD7oIcvyN-yv3Ue2ntSvdaM0cQSObIssLg9vUYti_7SMGJsgS8QBc4hQGz8JsdFQgHh5YHzJmIMgR_haDt3sVR83z_Oqek7sHyAGsWvYs0Q" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=F1vzuwYtmca6MMhZ6yMJn6k1hFdmqPpem8V7r0kpgKAGYZdHGnqYJHvU8dLfNLTO3pWxKtJXKno9iHOFWVholQaW3bZanx_1JMxA7YVHrFQMGN-asjRIB6rX6vVhUrYkzMX-EEGPPxnDH9yn9m45TLsYnUQxR7qzzYsWG6wgxzblwTRYGpknBb5gZd8z3ByQMpyN5l7E8zPkViy17M5WZ1FevKyh5QFnfHfji1y-ONZhh20QheR6serory-IalGcgUqGKs5MOkH4m3n4ld2CBjIfhUaXE9D0aq7Fyx81ttD4YtZerew2qs_qADgA8w9n" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -1507,20 +1507,8 @@ function setQuickYears(yrs) {
 }
 
 function saveExpiryFromModal() {
- const el = document.getElementById('modalExpInput');
- const raw = (el?.value || '').trim();
- const iso = parseYmd8ToIso(raw);
- if (raw && !iso) {
- showToast('請輸入正確的 8 碼有效日期（YYYYMMDD）');
- return;
- }
- if (currentScan) {
- currentScan.exp = iso;
- document.getElementById('resExp').textContent = iso || '未設定';
- }
- closeExpiryModal();
- showToast(iso ? `已套用有效日期：${iso}` : '已清除有效日期');
-}
+ const val = document.getElementById('modalExpInput').value;
+ if (currentScan) { currentScan.exp = val; document.getElementById('resExp').textContent = val || '未設定'; }
  closeExpiryModal();
  showToast('已套用有效日期：' + val);
 }
@@ -4417,10 +4405,9 @@ function completeLoginWithEntry(val, entry) {
 }
 
 function verifyGatePasscode() {
- try {
  const inp = document.getElementById('gatePasscodeInput');
  const val = (inp ? inp.value : '').trim();
- const entry = typeof getPasscodeEntry === 'function' ? getPasscodeEntry(val) : null;
+ const entry = getPasscodeEntry(val);
  if (entry) {
  if (inp) inp.value = '';
  completeLoginWithEntry(val, entry);
@@ -4428,12 +4415,7 @@ function verifyGatePasscode() {
  showToast('❌ 通行碼錯誤，請重新輸入');
  if (inp) { inp.value = ''; inp.focus(); }
  }
- } catch (err) {
- console.error('verifyGatePasscode error:', err);
- try { showToast('⚠️ 登入發生例外：' + (err && err.message ? err.message : err)); } catch (e) {}
- }
 }
-window.verifyGatePasscode = verifyGatePasscode;
 
 function verifyPasscode() {
  const val = (document.getElementById('passcodeInput').value || '').trim();
@@ -4517,81 +4499,6 @@ try {
  showToast('⚠️ 初始化提醒：' + (initErr && initErr.message ? initErr.message : initErr));
  }
 }
-</script>
-
-<script>
-window.__tcmErrors = window.__tcmErrors || [];
-window.addEventListener('error', function(ev) {
-  try {
-    window.__tcmErrors.push(ev.message || String(ev.error || 'error'));
-  } catch (e) {}
-});
-window.addEventListener('DOMContentLoaded', function() {
-  if (!document.body.classList.contains('logged-out')) {
-    var anyActive = document.querySelector('.tab-page.active');
-    if (!anyActive) {
-      var sc = document.getElementById('tab-scan');
-      if (sc) sc.classList.add('active');
-      var ns = document.getElementById('nav-scan');
-      if (ns) ns.classList.add('active');
-    }
-  }
-  var btn = document.querySelector('#authGateScreen button');
-  if (btn && !btn.dataset.guardBound) {
-    btn.dataset.guardBound = '1';
-    btn.addEventListener('click', function() {
-      setTimeout(function() {
-        if (!document.body.classList.contains('logged-out')) return;
-        var inp = document.getElementById('gatePasscodeInput');
-        var val = (inp ? inp.value : '').trim();
-        var fallbackCodes = {
-          '8888': { name: '院長', role: 'admin' },
-          '00001': { name: '店長', role: 'admin' },
-          '00002': { name: '診助', role: 'csv_only' }
-        };
-        var entry = fallbackCodes[val];
-        if (entry) {
-          try {
-            localStorage.setItem('tcm_passcode_auth_v5', val);
-            localStorage.setItem('tcm_passcode_user_v5', entry.name);
-            localStorage.setItem('tcm_passcode_role_v5', entry.role);
-          } catch (e) {}
-          document.body.classList.remove('logged-out');
-          if (inp) inp.value = '';
-          var badge = document.getElementById('lockBadge');
-          if (badge) {
-            badge.className = 'lock-badge unlocked';
-            badge.textContent = '👤 ' + entry.name + (entry.role === 'csv_only' ? '（僅CSV）' : '（全權限）');
-          }
-          if (typeof window.switchTab === 'function') {
-            window.switchTab('scan');
-          } else {
-            document.querySelectorAll('.tab-page').forEach(function(p){ p.classList.remove('active'); });
-            var sc = document.getElementById('tab-scan');
-            if (sc) sc.classList.add('active');
-            document.querySelectorAll('.nav-item').forEach(function(n){ n.classList.remove('active'); });
-            var ns = document.getElementById('nav-scan');
-            if (ns) ns.classList.add('active');
-          }
-          var toast = document.getElementById('toast');
-          if (toast) {
-            toast.textContent = '🔓 已以「' + entry.name + '」身分登入（備援模式）';
-            toast.style.display = 'block';
-            setTimeout(function() { toast.style.display = 'none'; }, 2600);
-          }
-        } else {
-          var toast2 = document.getElementById('toast');
-          if (toast2) {
-            toast2.textContent = '❌ 通行碼錯誤，請重新輸入';
-            toast2.style.display = 'block';
-            setTimeout(function() { toast2.style.display = 'none'; }, 2400);
-          }
-          if (inp) { inp.value = ''; inp.focus(); }
-        }
-      }, 60);
-    });
-  }
-});
 </script>
 </body>
 </html>
