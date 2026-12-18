@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=75Y4dNkGKHFDqa4rBeyxnX7VVKojD6gdX1iT1NPAYxf_h8O8HD8urGpBHpkb6eKOhVc6RanjKbx81J7qqOPvuDW1TsG9IXuR86HYaqMwyT-0tkLu-OmVEBhWMIMvfjmJJNgeilzXp-HD-s5kMDjeVZ86CrPBlOYcTFNC7-c4-DTISw9ViBF0C-1N-5sr-F1HYHYEan7QLX6ijU47m3UbBco7BnBQOJ0DH2j1OCjexHV_D0gJu6qbo4aJzsp5mz54XpicrZrzitqyoLVAUO8NZfWbFJjADEQv-dBOzWUnuoQUYSDeknUvrGdhwH-lAKz-" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=VwRCqOm3r2paDKAI2Nt03nWxXbeDg77gydsPAykQOoFl3e-gGt89zoSyYVa4A-XDz30AhevUm4tB3ToIKgcuZkqdAxoXqmhIoiFGcVzOK7EqPVi91heXy-gptjq-3MOMAtA76eMOTtBv4jXS42_rLCk-5Ym9SNYJNN3vB4HdL1vyXJ83P-mcqTlPZPDL10dacn1UZM-dlFijbGv_p_COEvmRVCAVu4FV61oYt5-SO7xqvZ8-dDy8PVwLJO_iF7Hvrw7tJnB4gPou3KrPSjysnxdHZjkDTjeom9WTmS9lkLen44Hpg_j3i7JsNCBoJV8m" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -1198,11 +1198,27 @@ function handleScan(raw) {
  const m = (p2 || '').match(/(\d{2})(\d{2})(\d{2})K$/i);
  if (m) { exp = `20${m[1]}-${m[2]}-${m[3]}`; lot = p2; }
  } else {
- ean = raw.replace(/\D/g, '').slice(0, 13) || raw.slice(0, 32);
+ const mUrl13 = raw.match(/(?:ean|barcode|gtin|code|id)[=:\/]?(\d{13})/i) || raw.match(/(\d{13})/);
+ ean = (mUrl13 ? mUrl13[1] : raw.replace(/\D/g, '').slice(0, 13)) || raw.slice(0, 32);
+ if (raw.includes('|')) {
+ const parts = raw.split('|');
+ const mExp = (parts[1] || '').match(/(20\d{2})[\/\-]?(\d{2})[\/\-]?(\d{2})/);
+ if (mExp) { exp = `${mExp[1]}-${mExp[2]}-${mExp[3]}`; lot = parts[1]; needsExpiryScan = false; }
+ else needsExpiryScan = true;
+ } else if (/^https?:\/\//i.test(raw)) {
+ needsExpiryScan = true;
+ } else {
  needsExpiryScan = true;
  }
+ }
 
- const mapping = state.barcodes[ean];
+ let mapping = state.barcodes[ean];
+ if (!mapping && ean) {
+ const digitsOnly = String(ean).replace(/\D/g, '');
+ if (digitsOnly.length >= 13) {
+ mapping = state.barcodes[digitsOnly.slice(0, 13)] || state.barcodes[digitsOnly.slice(0, 15)] || state.barcodes[digitsOnly];
+ }
+ }
  if (!mapping) {
  pendingUnknownScan = { raw, ean, lot, mfg, exp, needsExpiryScan };
  showToast('查無此條碼，請用衛署字號後 5 碼或手動建檔');
