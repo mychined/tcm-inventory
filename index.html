@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=F1vzuwYtmca6MMhZ6yMJn6k1hFdmqPpem8V7r0kpgKAGYZdHGnqYJHvU8dLfNLTO3pWxKtJXKno9iHOFWVholQaW3bZanx_1JMxA7YVHrFQMGN-asjRIB6rX6vVhUrYkzMX-EEGPPxnDH9yn9m45TLsYnUQxR7qzzYsWG6wgxzblwTRYGpknBb5gZd8z3ByQMpyN5l7E8zPkViy17M5WZ1FevKyh5QFnfHfji1y-ONZhh20QheR6serory-IalGcgUqGKs5MOkH4m3n4ld2CBjIfhUaXE9D0aq7Fyx81ttD4YtZerew2qs_qADgA8w9n" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=TRqFhCDen1grpAFZnzgoCvMhg9iDbnYbzBQ-QcI5cGCk9KpbsJdMyXUnkRgjN583EzFZYSbnIwa4ti0f0akSVIQb1lEdXIXa4kwZ-U1XCubqYwLIqDJNDH0gItZB2m41E5eLqGxf7c8I1pNWYenVlm9-iz5ryH2LyemvAgE3IpIle2eCYBg1zR6R9wV53qi4JrxZZyBFtjJQBe90_YPRqqI27Vzr6RmTaUWOw1uE33n35l1kMGNoz46sKo_onb9kbY7KJxtkawN79I21nW4C4D3BPFkIhdCTk4eytG_CYtFog2CWpABZJD4RnVNDvspF" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -643,7 +643,7 @@
  </div>
  <div id="ocrStatus" style="font-size:12px; color:var(--primary); margin-bottom:8px; min-height:18px;"></div>
  <label style="font-size:12px; color:var(--muted);">確認／手動調整有效日期：</label>
- <input id="modalExpInput" type="text" inputmode="numeric" maxlength="8" placeholder="YYYYMMDD（例：20290609）" oninput="this.value=this.value.replace(/\D/g,'').slice(0,8)" style="margin:4px 0 8px; font-family:monospace; letter-spacing:2px;" />
+ <input id="modalExpInput" type="date" style="margin:4px 0 8px;" />
  <div class="demo-chips" style="margin-bottom:12px;">
  <span class="chip" onclick="setQuickYears(2)">+2 年</span>
  <span class="chip" onclick="setQuickYears(3)">+3 年</span>
@@ -1437,23 +1437,7 @@ function confirmTransaction() {
 }
 
 // --- EXPIRY OCR MODAL ---
-async function formatExpToYmd8(val) {
- const d = String(val || '').replace(/\D/g, '');
- if (d.length === 8) return d;
- const m = String(val || '').match(/^(20\d{2})[\/\-]?(\d{1,2})[\/\-]?(\d{1,2})$/);
- if (m) return `${m[1]}${m[2].padStart(2,'0')}${m[3].padStart(2,'0')}`;
- return d;
-}
-function parseYmd8ToIso(val) {
- const d = String(val || '').replace(/\D/g, '');
- if (!/^\d{8}$/.test(d)) return '';
- const y = Number(d.slice(0,4)), mo = Number(d.slice(4,6)), day = Number(d.slice(6,8));
- if (mo < 1 || mo > 12 || day < 1 || day > 31) return '';
- const dt = new Date(y, mo - 1, day);
- if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== day) return '';
- return `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;
-}
-function openExpiryModal() {
+async function openExpiryModal() {
  document.getElementById('expiryModal').classList.add('open');
  document.getElementById('modalExpInput').value = currentScan?.exp || '';
  document.getElementById('ocrStatus').textContent = '';
@@ -1499,11 +1483,8 @@ function extractDateFromText(txt) {
 }
 
 function setQuickYears(yrs) {
- const d = new Date();
- d.setFullYear(d.getFullYear() + yrs);
- const ymd8 = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
- const el = document.getElementById('modalExpInput');
- if (el) el.value = ymd8;
+ const d = new Date(); d.setFullYear(d.getFullYear() + yrs);
+ document.getElementById('modalExpInput').value = d.toISOString().slice(0, 10);
 }
 
 function saveExpiryFromModal() {
