@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=dKuLXZqK6XLnb6hHvANNUjJ-EwSuymLqG9kdDgOJbbsddMsUxshb9ejJpCQmO2cFUesIwnLk37RqTclS9BVGHkw6q_Jecrgh2Lu_u529GNw6uRjyKfOo6sDFOqYvNQjd3VhZcfNCPDJEXGMr5tWd-DFezjvrOYuZN-lhC6atybRvpN_KE5dv0fIcYbHKM9Z1A4KkCDJOJle7WxLMQ69W78K4aXPYt5LU_HkkVYno5HhAEgZW4MtDvutRk3-eygjS8va-IyK8hqb85pwr1T-0OPpkkoisT_lfVwykUZ0wZj1V8jmVBiFuB-cZOCsUeaKu" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=t-rC-PZKS8aQDlPVqa10WFh6iEY1-Xx_F1-5S7cy-8G1eRqfCFlHrMNc-Re35nI7VdvLdP7jy-bH29dipLc1SPa1MqgxBjJLyvwTU_LXZhOgzvQjWkkyVN1cwDE0LhcDLGgbpEoeMRDPPFNnRtvpIX5Suf1i_cPxnJRZUFewZWynwdpYmhLgKD9V8SkV-zPGexFuUwnbuVS4LWMXhCSAOdD7oIcvyN-yv3Ue2ntSvdaM0cQSObIssLg9vUYti_7SMGJsgS8QBc4hQGz8JsdFQgHh5YHzJmIMgR_haDt3sVR83z_Oqek7sHyAGsWvYs0Q" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -4527,6 +4527,15 @@ window.addEventListener('error', function(ev) {
   } catch (e) {}
 });
 window.addEventListener('DOMContentLoaded', function() {
+  if (!document.body.classList.contains('logged-out')) {
+    var anyActive = document.querySelector('.tab-page.active');
+    if (!anyActive) {
+      var sc = document.getElementById('tab-scan');
+      if (sc) sc.classList.add('active');
+      var ns = document.getElementById('nav-scan');
+      if (ns) ns.classList.add('active');
+    }
+  }
   var btn = document.querySelector('#authGateScreen button');
   if (btn && !btn.dataset.guardBound) {
     btn.dataset.guardBound = '1';
@@ -4549,6 +4558,21 @@ window.addEventListener('DOMContentLoaded', function() {
           } catch (e) {}
           document.body.classList.remove('logged-out');
           if (inp) inp.value = '';
+          var badge = document.getElementById('lockBadge');
+          if (badge) {
+            badge.className = 'lock-badge unlocked';
+            badge.textContent = '👤 ' + entry.name + (entry.role === 'csv_only' ? '（僅CSV）' : '（全權限）');
+          }
+          if (typeof window.switchTab === 'function') {
+            window.switchTab('scan');
+          } else {
+            document.querySelectorAll('.tab-page').forEach(function(p){ p.classList.remove('active'); });
+            var sc = document.getElementById('tab-scan');
+            if (sc) sc.classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(function(n){ n.classList.remove('active'); });
+            var ns = document.getElementById('nav-scan');
+            if (ns) ns.classList.add('active');
+          }
           var toast = document.getElementById('toast');
           if (toast) {
             toast.textContent = '🔓 已以「' + entry.name + '」身分登入（備援模式）';
