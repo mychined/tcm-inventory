@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=KxljO15hX0_BSyq7MIVUZoDmaVjL3BAYSjEKOhe2tWrJUsnWLniLiP41SLwE8GO6mcYy2zD64au2SrVN_TiaBILheRlJ0wKWnvq245uvimucZJfKJmujcAbsM8LbuedgZyOxb8OkeUImJ-qx6GPJ2WOT2qrJs_OSVoV1J5U5Of7RKzFjUJIcARdGrvUx3M7CilDY4ikPc2JULFWClRCVSHIpzPXmDTAfXAOb7ppk_1MLGrpWHDlgSGp55iOptJxHwB5HxR9tcA9RTRilXe9taCYy92XV85rjzDMEAASadUgIZtuoFbo1IHvT_b2pUt-M" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=nj_TmU9bzer_dZllUe6gi0stq_psZdNoSMfSDpa-yM_qXawpq-g9yLhn2iJIepBxRdewtrcffdQKbiNo-qcnrI2Wa-OyuciQiW1OfTdB-VXZh3GSr8xsUqKPo72QFgkkvr674HmyjBWCYPHdet-oJWOlCtkcsNsF_CR5FcVBT3y3-ORFROK96lzE3PicD9O52DmyIIVGSt9UUQ-1X0zkjmNMVDFme72vcLh5pZryXIsoS4GKwVAjTelYKz-k-LpQQUUcif3sD5RobltkL6qpFD5DN54TGZQdUv13cFnUGrPb3UOFRTFB4tGmyrtrf-wT" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -413,6 +413,7 @@
  <button class="btn btn-ghost btn-sm active" id="srt-loc" onclick="setSort('loc')">📍 儲位</button>
  <button class="btn btn-ghost btn-sm" id="srt-shortage" onclick="setSort('shortage')">📉 缺貨數</button>
  <button class="btn btn-ghost btn-sm" id="srt-expiry" onclick="setSort('expiry')">⏳ 有效日期</button>
+ <button class="btn btn-ghost btn-sm" id="srt-inbound" onclick="setSort('inbound')">📥 入庫時間</button>
  <button class="btn btn-ghost btn-sm" id="srt-stock" onclick="setSort('stock')">📦 庫存量</button>
  </div>
  </div>
@@ -1292,10 +1293,46 @@ function confirmTransaction() {
  actorName,
  actorRole
  });
+
+function playConfirmSound() {
+ try {
+ const AudioCtx = window.AudioContext || window.webkitAudioContext;
+ if (!AudioCtx) return;
+ const ctx = new AudioCtx();
+ const osc = ctx.createOscillator();
+ const gain = ctx.createGain();
+ osc.type = 'sine';
+ osc.frequency.setValueAtTime(880, ctx.currentTime);
+ osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
+ gain.gain.setValueAtTime(0.18, ctx.currentTime);
+ gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+ osc.connect(gain);
+ gain.connect(ctx.destination);
+ osc.start();
+ osc.stop(ctx.currentTime + 0.17);
+ setTimeout(() => { try { ctx.close(); } catch (e) {} }, 250);
+ } catch (e) {}
+}
+
  captureDailySnapshot(false, true);
- saveState();
- renderScanResult(drug);
+ saveState(true);
+ playConfirmSound();
  showToast(`${currentMode === 'IN' ? '進貨' : '扣除'}完成：${drug.name} ${currentMode === 'IN' ? '+' : '-'}${qty} 罐`);
+ const reopenScanAfterReload = (currentMode === 'IN');
+ try {
+ sessionStorage.setItem('tcm_reopen_scan_after_reload_v5', reopenScanAfterReload ? '1' : '0');
+ localStorage.setItem(ACTIVE_TAB_KEY, 'scan');
+ } catch (e) {}
+ const finishReload = () => {
+ setTimeout(() => {
+ window.location.reload();
+ }, 180);
+ };
+ if (fbRef && fbConnected) {
+ pushStateToCloud().then(finishReload).catch(finishReload);
+ } else {
+ finishReload();
+ }
 }
 
 // --- EXPIRY OCR MODAL ---
@@ -1429,11 +1466,11 @@ function setFilter(f, doRender = true) {
 }
 function setSort(srt) {
  if (currentSort === srt) sortAsc = !sortAsc;
- else { currentSort = srt; sortAsc = (srt === 'shortage') ? false : true; }
+ else { currentSort = srt; sortAsc = (srt === 'shortage' || srt === 'inbound') ? false : true; }
  updateSortButtons(); renderInventory();
 }
 function updateSortButtons() {
- const labels = { loc: '📍 儲位', shortage: '📉 缺貨數', expiry: '⏳ 有效日期', stock: '📦 庫存量' };
+ const labels = { loc: '📍 儲位', shortage: '📉 缺貨數', expiry: '⏳ 有效日期', inbound: '📥 入庫時間', stock: '📦 庫存量' };
  const arrow = sortAsc ? ' ↑' : ' ↓';
  Object.keys(labels).forEach(k => {
  const el = document.getElementById('srt-' + k);
@@ -1442,12 +1479,30 @@ function updateSortButtons() {
  el.className = 'btn btn-ghost btn-sm' + (isAct ? ' active' : '');
  el.textContent = labels[k] + (isAct ? arrow : '');
  });
- const sortTextMap = { loc: '儲位', shortage: '缺貨數（多→少）', expiry: '有效日期（近→遠）', stock: '庫存量' };
+ const sortTextMap = { loc: '儲位', shortage: '缺貨數（多→少）', expiry: '有效日期（近→遠）', inbound: '入庫時間（新→舊）', stock: '庫存量' };
  let lbl = sortTextMap[currentSort];
  if (currentSort === 'shortage' && sortAsc) lbl = '缺貨數（少→多）';
  if (currentSort === 'expiry' && !sortAsc) lbl = '有效日期（遠→近）';
+ if (currentSort === 'inbound' && sortAsc) lbl = '入庫時間（舊→新）';
  if (currentSort === 'loc' || currentSort === 'stock') lbl += arrow;
  document.getElementById('sortSummary').textContent = '排列：' + lbl;
+}
+
+
+function getDrugInboundSortKey(drug) {
+ if (!drug) return '';
+ let best = '';
+ const direct = (typeof getDrugInboundDate === 'function') ? (getDrugInboundDate(drug) || '') : (drug.inboundDate || '');
+ if (direct > best) best = direct;
+ (drug.batches || []).forEach(b => {
+ const d = b && b.inboundDate ? String(b.inboundDate) : '';
+ if (d > best) best = d;
+ });
+ if (!best && Array.isArray(state.transactions)) {
+ const tx = state.transactions.find(t => t && t.type === 'IN' && t.drugName === drug.name);
+ if (tx) best = parseTxIsoDate(tx);
+ }
+ return best;
 }
 
 function renderInventory() {
@@ -1479,6 +1534,12 @@ function renderInventory() {
  if (!ea && !eb) return (a.location || 'ZZZ').localeCompare(b.location || 'ZZZ');
  if (!ea) return 1; if (!eb) return -1;
  return ea.localeCompare(eb) * dir;
+ }
+ if (currentSort === 'inbound') {
+ const ia = getDrugInboundSortKey(a), ib = getDrugInboundSortKey(b);
+ if (!ia && !ib) return (a.location || 'ZZZ').localeCompare(b.location || 'ZZZ');
+ if (!ia) return 1; if (!ib) return -1;
+ return ia.localeCompare(ib) * dir;
  }
  if (currentSort === 'stock') {
  if (a.stock !== b.stock) return (a.stock - b.stock) * dir;
