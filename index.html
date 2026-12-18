@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=oARZGniIQDNR-iPwIBjCLibIZlvyH7JTRPFxreLykfJkvjOkYuK2dF2pbkLXUsAaaTdYQq6XpCvhMZlW_3cU-IdQJz4mW7aMbF5YBpeoTCozF8VodoaxQ3-gLXeZOBJgNd0LwB6Wd0VuHSozfeN3ElXGl2_TN8nZHUwxw8bAuQfYrQXGEIsIJ9y3C9dq3u6rMla9agRlqalitCXmixZcTK_gkrxb0tGWs0Gt4a0neTZzMQON3xMr1xGWcMmLJGvWkQ2Shtk17vdD2pHalAc7nOLISQeMD1W9gvzcwE70wfZud6_-gDBdTyCFbha71HS_" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -2688,6 +2688,27 @@ function handleImportBackupFile(event) {
 
  const aliasesRaw = getCol('別名', '');
  const brandsRaw = getCol('建檔廠牌', '');
+ const codesRaw = getCol('綁定條碼', '');
+ if (codesRaw) {
+ codesRaw.split(/[；;]+/).map(s => s.trim()).filter(Boolean).forEach(entry => {
+ let br = '';
+ let cd = entry;
+ const colonIdx = entry.indexOf(':');
+ const fullColonIdx = entry.indexOf('：');
+ const splitIdx = (colonIdx !== -1 && fullColonIdx !== -1) ? Math.min(colonIdx, fullColonIdx) : Math.max(colonIdx, fullColonIdx);
+ if (splitIdx !== -1) {
+ br = entry.slice(0, splitIdx).trim();
+ cd = entry.slice(splitIdx + 1).trim();
+ }
+ const cleanCode = cd.replace(/\s+/g, '');
+ if (cleanCode) {
+ state.barcodes[cleanCode] = {
+ drugName: name,
+ brand: br || (state.barcodes[cleanCode] && state.barcodes[cleanCode].brand) || '科達'
+ };
+ }
+ });
+ }
 
  restoredDrugs.push({
  id: getCol('藥品ID', prev ? prev.id : ('D' + String(i).padStart(4, '0'))),
@@ -3203,12 +3224,16 @@ function undoOutTransaction(txIdx) {
 
 function exportCSV() {
  if (!requireCsvPermission()) return;
- let csv = '\uFEFF藥品名,單複方,儲位,目前庫存,安全庫存,缺貨數,最早有效日期,科達牌價,正揚牌價,天一牌價,勝昌牌價,港香蘭牌價\n';
+ let csv = '\uFEFF藥品名,單複方,儲位,目前庫存,安全庫存,缺貨數,最早有效日期,綁定條碼,科達牌價,正揚牌價,天一牌價,勝昌牌價,港香蘭牌價\n';
  state.drugs.forEach(d => {
  const need = Math.max(0, d.safetyStock - d.stock);
  const earliest = getEarliestExpiry(d) || '';
  const p = d.prices || {};
- csv += `"${d.name}","${d.type}","${d.location}",${d.stock},${d.safetyStock},${need},"${earliest}",${p['科達']??''},${p['正揚']??''},${p['天一']??''},${p['勝昌']??''},${p['港香蘭']??''}\n`;
+ const codes = Object.entries(state.barcodes || {})
+ .filter(([, info]) => info && info.drugName === d.name)
+ .map(([code, info]) => info.brand ? `${info.brand}:${code}` : code)
+ .join('；');
+ csv += `"${d.name}","${d.type}","${d.location}",${d.stock},${d.safetyStock},${need},"${earliest}","${codes.replace(/"/g, '""')}",${p['科達']??''},${p['正揚']??''},${p['天一']??''},${p['勝昌']??''},${p['港香蘭']??''}\n`;
  });
  downloadFile(csv, '中藥庫存與五廠比價表.csv', 'text/csv;charset=utf-8;');
 }
