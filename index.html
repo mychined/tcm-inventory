@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=9E9k8j8IP4Z_QkOsxDpxe2bkXO-xOyXbEtpIZUxq_-8P59dTSHxGLuKanfc1zYGN9FPEy6EK6gcknvLynxTKwOp9mtKRZzNllrJrGIZ13V1Bhb3Ke_qmGvP08sZi0y1oIBP5mR-y2lKTHBqihGaabx8EEY2DfXimjGHwSAjNbTO7TPWDnflpsvNQ3JOeSAK7wNSidOv8B6GbrDMpsncuc8re_Wfi4tnMJF5B_K9wgUQMqe5y5FhSFsmW4bY45vd9Srq7LhLEgIUfRtQwHvsg8h3eVNi-ZW7hq6fSbjJ7D_bx32p-wZ0rD1ZI2vqz0fzP" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=70ODlVxTf7AYI1JLnCDESjVEK7fm2j80d9syblC5YUTjLbvcghZCVzgomcIEcJd94jw-dphuYTrYKrT3LaPtH9QDAD8px3Iz8V7oOMtIy340RlQuDC_Rxmxy85YtF1G6BY1SNVDs0i4jv9yMsbG4ZV-yeBXWVg7MgN5W4SdjSiOuAKsZOWoWTHi5sjGSU1mhm4XoQmd0TM9Fz_px5XVr8qQCNjNo1ppfdPkkBgzxMPpTawS8zeDrOkenOKHhWzNtenp8w60djjFdsJ5FTJhh4Fi-qEur65J2TGGCgDsPfmrKjtzy5JsVDjydqbmY6kL-" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -1507,8 +1507,20 @@ function setQuickYears(yrs) {
 }
 
 function saveExpiryFromModal() {
- const val = document.getElementById('modalExpInput').value;
- if (currentScan) { currentScan.exp = val; document.getElementById('resExp').textContent = val || '未設定'; }
+ const el = document.getElementById('modalExpInput');
+ const raw = (el?.value || '').trim();
+ const iso = parseYmd8ToIso(raw);
+ if (raw && !iso) {
+ showToast('請輸入正確的 8 碼有效日期（YYYYMMDD）');
+ return;
+ }
+ if (currentScan) {
+ currentScan.exp = iso;
+ document.getElementById('resExp').textContent = iso || '未設定';
+ }
+ closeExpiryModal();
+ showToast(iso ? `已套用有效日期：${iso}` : '已清除有效日期');
+}
  closeExpiryModal();
  showToast('已套用有效日期：' + val);
 }
