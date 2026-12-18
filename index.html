@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=70ODlVxTf7AYI1JLnCDESjVEK7fm2j80d9syblC5YUTjLbvcghZCVzgomcIEcJd94jw-dphuYTrYKrT3LaPtH9QDAD8px3Iz8V7oOMtIy340RlQuDC_Rxmxy85YtF1G6BY1SNVDs0i4jv9yMsbG4ZV-yeBXWVg7MgN5W4SdjSiOuAKsZOWoWTHi5sjGSU1mhm4XoQmd0TM9Fz_px5XVr8qQCNjNo1ppfdPkkBgzxMPpTawS8zeDrOkenOKHhWzNtenp8w60djjFdsJ5FTJhh4Fi-qEur65J2TGGCgDsPfmrKjtzy5JsVDjydqbmY6kL-" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=xgXuhMDCVJPLIjoeDhzDv-E7wSnkqBhDUaFHX3sKeSrQGkHPBk_SU6dUL_8SwNRF86zELVQfTUki2UDbKgLgSzJR0Fv1hlsLYZXe9EO_WtjpfinarDon9GaTY1uv1jQsaF0iucHnM1RJnFqD1GmEG6ec_Uj2cNpu-0K2-ACxtWgw2mitBKLSQhB5wK78BbR63NpKkcsQaKCMeJPAbFNJpnqYdStUS2nh5Grb51NmYYLUar8o3nPpdmOoIlNmQYTQ4r0yYM27WEUPVNY2us7YoaYduaMyf0DoUGtRWL8jN-KbFzXeWM6qkzwu07diS4sd" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -4417,9 +4417,10 @@ function completeLoginWithEntry(val, entry) {
 }
 
 function verifyGatePasscode() {
+ try {
  const inp = document.getElementById('gatePasscodeInput');
  const val = (inp ? inp.value : '').trim();
- const entry = getPasscodeEntry(val);
+ const entry = typeof getPasscodeEntry === 'function' ? getPasscodeEntry(val) : null;
  if (entry) {
  if (inp) inp.value = '';
  completeLoginWithEntry(val, entry);
@@ -4427,7 +4428,12 @@ function verifyGatePasscode() {
  showToast('❌ 通行碼錯誤，請重新輸入');
  if (inp) { inp.value = ''; inp.focus(); }
  }
+ } catch (err) {
+ console.error('verifyGatePasscode error:', err);
+ try { showToast('⚠️ 登入發生例外：' + (err && err.message ? err.message : err)); } catch (e) {}
+ }
 }
+window.verifyGatePasscode = verifyGatePasscode;
 
 function verifyPasscode() {
  const val = (document.getElementById('passcodeInput').value || '').trim();
@@ -4511,6 +4517,55 @@ try {
  showToast('⚠️ 初始化提醒：' + (initErr && initErr.message ? initErr.message : initErr));
  }
 }
+</script>
+
+<script>
+window.__tcmErrors = window.__tcmErrors || [];
+window.addEventListener('error', function(ev) {
+  try {
+    window.__tcmErrors.push(ev.message || String(ev.error || 'error'));
+  } catch (e) {}
+});
+window.addEventListener('DOMContentLoaded', function() {
+  var btn = document.querySelector('#authGateScreen button');
+  if (btn && !btn.dataset.guardBound) {
+    btn.dataset.guardBound = '1';
+    btn.addEventListener('click', function() {
+      if (typeof window.verifyGatePasscode !== 'function') {
+        var inp = document.getElementById('gatePasscodeInput');
+        var val = (inp ? inp.value : '').trim();
+        var fallbackCodes = {
+          '8888': { name: '院長', role: 'admin' },
+          '00001': { name: '店長', role: 'admin' },
+          '00002': { name: '診助', role: 'csv_only' }
+        };
+        var entry = fallbackCodes[val];
+        if (entry) {
+          try {
+            localStorage.setItem('tcm_passcode_auth_v5', val);
+            localStorage.setItem('tcm_passcode_user_v5', entry.name);
+            localStorage.setItem('tcm_passcode_role_v5', entry.role);
+          } catch (e) {}
+          document.body.classList.remove('logged-out');
+          var toast = document.getElementById('toast');
+          if (toast) {
+            toast.textContent = '🔓 已以「' + entry.name + '」身分登入（備援模式）';
+            toast.style.display = 'block';
+            setTimeout(function() { toast.style.display = 'none'; }, 2600);
+          }
+        } else {
+          var toast2 = document.getElementById('toast');
+          if (toast2) {
+            toast2.textContent = '❌ 通行碼錯誤，請重新輸入';
+            toast2.style.display = 'block';
+            setTimeout(function() { toast2.style.display = 'none'; }, 2400);
+          }
+          if (inp) { inp.value = ''; inp.focus(); }
+        }
+      }
+    });
+  }
+});
 </script>
 </body>
 </html>
