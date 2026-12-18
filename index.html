@@ -7,7 +7,7 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=YuhZ8IyfwHUZK6enXM1MK9ZJf5xNZAcCpxmyTeCTIZQsPKcaOF8kWDZmyYeXGBintUZBDQEIPheefcYogA_2ulse0mMRjP-RjreiMQeyTjdZrrcG4VkkXb93q8j4DW4g_PuJFdbSej_hcSSW4KFWzHgxGCXpxXI9DaR5IfeWYW5P9GmPUt0d4QMcNcXNbCEqOmMf1eIW7bmutEkogxrYyirI_By8bfr0uLV2XYyQVkNSwM1-1OIxJPyE4bhlZr3S6Rvkp4k-iqu7E0CYaeQHrYJDHixEUQ9tedXWspkWn0eCtIUYZiuYqw7sR2ic4J2C" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=v-PoZ_ZgqBYpe4Km24r3lr1Mh_f6tNgNobMumEpxzCt34yg2xUgAjwdFYJffXyZzvEXCCH5fk3Pt5oShpC7ba-JdZUDSNuU4MwANY_-CxaoCHKnTEdUMHfFhhN8fKgnNP6mcPl2ICm15AV2CIrlBYacwjV7J6wKCCdfze4u8vzuU0fnQR9yiJmMPCNymtBMebosLtWAyqtbg-ta1tITW2Du3yQujOizVh_wTa8fkoVw4COR5ctlf_6XNA0OlwjVvMf_BAteZd2pZSJSuCfZTU94yuP4ZDp_ZP4QK1H372MPmgQpheuahp91RMvtT26fi" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -459,8 +459,9 @@
  <div id="periodReportSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:12px;">
  請選擇起訖日期以檢視區間叫貨與用藥／用罄明細。
  </div>
- <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px;">
+ <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
  <button type="button" class="btn btn-sm" style="background:#059669;" onclick="exportPeriodOrderedCSV()">📥 匯出叫的藥</button>
+ <button type="button" class="btn btn-sm" style="background:#0284c7;" onclick="exportPeriodDeductedCSV()">📥 匯出扣除領藥明細</button>
  <button type="button" class="btn btn-danger btn-sm" onclick="exportPeriodDepletedCSV()">📥 匯出用完的藥</button>
  <button type="button" class="btn btn-outline btn-sm" onclick="exportPeriodBothCSV()">📥 匯出合併 CSV</button>
  </div>
@@ -2970,7 +2971,25 @@ function getPeriodReportData() {
  .filter(item => item.currentStock === 0)
  .sort((a, b) => b.usedQty - a.usedQty);
 
- return { startD, endD, orderedList, depletedList };
+ const deductedList = inRangeTxs
+ .filter(t => t.type === 'OUT')
+ .map(t => {
+ const curDrug = state.drugs.find(d => d.name === t.drugName);
+ return {
+ time: t.time || '',
+ date: parseTxIsoDate(t),
+ drugName: t.drugName || '',
+ brand: t.brand || '',
+ location: curDrug ? (curDrug.location || '') : (t.location || ''),
+ qty: parseInt(t.qty) || 0,
+ remainingStock: t.remainingStock ?? (curDrug ? curDrug.stock : 0),
+ expiry: t.expiry || '',
+ actorName: t.actorName || '',
+ actorRole: t.actorRole || ''
+ };
+ });
+
+ return { startD, endD, orderedList, deductedList, depletedList };
 }
 
 function csvCell(v) {
@@ -2988,6 +3007,19 @@ function exportPeriodOrderedCSV() {
  const tag = `${(startD || '').replace(/-/g,'')}_${(endD || '').replace(/-/g,'')}`;
  downloadFile(csv, `叫的藥清單_${tag}.csv`, 'text/csv;charset=utf-8;');
  showToast(`📥 已匯出叫的藥 CSV（共 ${orderedList.length} 項）`);
+}
+
+function exportPeriodDeductedCSV() {
+ if (!requireCsvPermission()) return;
+ const { startD, endD, deductedList } = getPeriodReportData();
+ if (!deductedList.length) { showToast('此期間沒有扣除領藥紀錄可匯出'); return; }
+ let csv = '\uFEFF統計起日,統計迄日,異動時間,異動日期,藥品名,廠牌,儲位,扣除罐數,剩餘庫存,有效日期,操作人員,身分\n';
+ deductedList.forEach(u => {
+ csv += [startD, endD, u.time, u.date, u.drugName, u.brand, u.location, u.qty, u.remainingStock, u.expiry, u.actorName, u.actorRole].map(csvCell).join(',') + '\n';
+ });
+ const tag = `${(startD || '').replace(/-/g,'')}_${(endD || '').replace(/-/g,'')}`;
+ downloadFile(csv, `扣除領藥明細_${tag}.csv`, 'text/csv;charset=utf-8;');
+ showToast(`📥 已匯出扣除領藥明細 CSV（共 ${deductedList.length} 筆）`);
 }
 
 function exportPeriodDepletedCSV() {
@@ -3010,6 +3042,9 @@ function exportPeriodBothCSV() {
  let csv = '\uFEFF類別,統計起日,統計迄日,藥品名,廠牌,儲位,區間異動罐數,目前庫存,安全庫存,最近異動日期\n';
  orderedList.forEach(o => {
  csv += ['叫的藥(入庫)', startD, endD, o.drugName, o.brand, o.location, o.qty, o.currentStock, '', o.lastDate].map(csvCell).join(',') + '\n';
+ });
+ deductedList.forEach(u => {
+ csv += ['扣除領藥明細', startD, endD, u.drugName, u.brand, u.location, u.qty, u.remainingStock, '', u.date || u.time].map(csvCell).join(',') + '\n';
  });
  depletedList.forEach(u => {
  csv += ['用完的藥(現況0罐)', startD, endD, u.drugName, '', u.location, u.usedQty, u.currentStock, u.safetyStock, u.lastDate].map(csvCell).join(',') + '\n';
