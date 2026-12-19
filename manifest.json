@@ -1,0 +1,26 @@
+{
+  "name": "中藥庫存管理系統",
+  "short_name": "中藥庫存",
+  "description": "診所科學中藥庫存管理、條碼/2D效期掃描、五廠比價叫貨與雲端即時同步系統",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

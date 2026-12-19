@@ -6,8 +6,12 @@
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
  <meta name="theme-color" content="#0f766e" />
+ <meta name="apple-mobile-web-app-title" content="中藥庫存" />
+ <link rel="manifest" href="./manifest.json" />
+ <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+ <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=fFgfJGtLhBtRoSaczZyrz62kErSMn3Vix-RmhgvtkYUSCmTyixuxJrkP2JGJExYCgatTY8e5eRY1XOeY-vUpxMpVNZezIbMgiiyp3WiQgEhRf7n2hMpHpPYQsy5AoVNswCHvdDrqXYI9WMCoH97Q1aj8-wYcF9PWbk45SnJaIzUMCCw6EU8V1WR1yLIPpS8pOOr9TbLqKPRr4iaBMarF9UuO6Xlu5pkEweYunRCEmNfvBvbs5TMnk4weGxCb5AQv-JbNxsM86sC2a84_JjhNBI5eTpfSDxeNPB4aiqJMy_SKpysiTIeMpmSUuaXLdIio" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=AXW-KaJaimV3HsgYVeWkiqP4EXjBrWqrB3AfxQzrwuo_IBDYp9EsEPR2aeVHsodVyV1qdyRTgKfqEQ5esOu8jzx4FZdmbvr35cZX6fvRAI3jr9rmeTdLcVC95Oc529zl_wahjutpnniz0mIgoeqAAlWGUGza7ns5RH6A0gypw3DMBzeHP_G5MuPoDLCz5R-e3QSQBAJzb2zymOBVxTkNXYEZGoCyFslS1113-YJVBojLYR2NNvjWwFoGjlw7SQtE3Mxmt1c81-_ePAtkoEX5g16gM7QW0Sxx_NXXdRYMSippK0ZgJ_AGGAUlE8SDYN6k" charset="UTF-8"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
  <script src="https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -4667,6 +4671,14 @@ try {
  if (typeof showToast === 'function') {
  showToast('⚠️ 初始化提醒：' + (initErr && initErr.message ? initErr.message : initErr));
  }
+}
+
+if ('serviceWorker' in navigator) {
+ window.addEventListener('load', () => {
+ navigator.serviceWorker.register('./sw.js').catch((err) => {
+ console.warn('SW register skipped:', err);
+ });
+ });
 }
 </script>
 </body>
