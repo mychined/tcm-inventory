@@ -329,16 +329,6 @@
  <button class="btn" onclick="handleScan(document.getElementById('manualInput').value)">解析</button>
  </div>
  </div>
-
- <div style="margin-top:12px; border-top:1px dashed var(--border); padding-top:10px;">
- <div style="font-size:12px; color:var(--muted); font-weight:600;">⚡ 快速測試（模擬三種廠牌藥罐）：</div>
- <div class="demo-chips">
- <span class="chip" onclick="handleScan('4719869392497,P16119,2029/06/09,KG357002,200G')">🟢 港香蘭 QR（含效期）</span>
- <span class="chip" onclick="handleScan('4715688215627|073826005290703K')">🔵 科達 雙條碼（含效期）</span>
- <span class="chip" onclick="handleScan('471967410687625022433 20250224202802241311 G200 TWA 000000200')">🟡 順天堂 QR（含製造+效期）</span>
- <span class="chip" onclick="handleScan('4712765594675')">🟠 正揚 純13碼（觸發效期掃描）</span>
- </div>
- </div>
  </div>
 
  <!-- Last Scanned Result Card -->
@@ -1191,7 +1181,7 @@ async function toggleCamera() {
  );
  camRunning = true;
  } catch (err) {
- showToast('無法開啟鏡頭（需在 HTTPS 網址下使用），可先用下方測試按鈕');
+ showToast('無法開啟鏡頭（需在 HTTPS 網址下使用），可改用手動輸入條碼');
  readerEl.style.display = 'none';
  btn.textContent = '📷 開啟鏡頭掃描 QR / 條碼';
  }
