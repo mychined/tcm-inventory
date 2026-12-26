@@ -11,7 +11,7 @@
  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
  <title>中藥庫存管理 PWA v5.6（分廠庫存＋區間統計＋每日快照＋寄信備份）</title>
- <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+ <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=qFFsf4QktlkY9UwZFeyG5Rjh0EXAojsnt3vHEJI8XIHCSaaV6XM7A9YvrCW25kvGvWfJN9RTGaAXvR_R1TFtVfa_fSJmJwd8WmaxvUpU4Wl8MmNKgd-w-Qx4sCDM6t1b0-4eItTTopyFJao0LGoTh5kx3NbkUDyjfGPmjzXRhXRVjP6wC04FPsmyIXbNfPgejpHYi4beJmW1n_iv8VMz5jGLWm1ACJKOeo7apkfRswdV2Zhyyf9fWJtMTocgzIzRD256LQqNgZ4K_aeJy4n7akkVtAfmxvKF6D0oOwKFLnjnr1Owon_K1gFScR3dWXLZ" charset="UTF-8"></script><script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
  <style>
  :root {
@@ -425,6 +425,7 @@
  <div style="font-weight:700; margin-bottom:8px;">叫貨比價與資料匯出</div>
  <button class="btn btn-order btn-block" style="margin-bottom:8px;" onclick="openOrderModal()">🛒 一鍵生成建議叫貨清單（五廠比價）</button>
  <button type="button" class="btn btn-block" style="margin-bottom:8px; background:#0284c7;" onclick="applyLatest2026Prices()">💰 一鍵套用 2026 天一／科達最新牌價（不動庫存與效期）</button>
+ <button type="button" class="btn btn-block" style="margin-bottom:8px; background:#7c3aed;" onclick="openA4SheetModal()">🖨️ 生成 A4 庫存清點單圖檔（複方＋單方）</button>
  <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
  <button class="btn" onclick="exportCSV()">📥 匯出完整庫存 CSV</button>
  <button class="btn btn-outline" onclick="exportJSON()">💾 匯出備份 JSON</button>
@@ -908,6 +909,75 @@
 
  <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; gap:8px;">
  <button class="btn btn-block" style="padding:12px; font-size:15px;" onclick="saveDrugEdit()">✅ 儲存所有參數變更</button>
+ </div>
+ </div>
+</div>
+
+<!-- A4 INVENTORY CHECKLIST IMAGE MODAL -->
+<div id="a4SheetModal" class="modal-backdrop">
+ <div class="modal" style="max-width:680px;">
+ <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+ <h2>🖨️ A4 庫存清點單圖檔（複方＋單方）</h2>
+ <button class="btn btn-outline btn-sm" onclick="closeA4SheetModal()">關閉</button>
+ </div>
+ <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:8px 10px; margin-bottom:10px; font-size:12px;">
+ <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px;">
+ <span style="font-weight:700; color:var(--muted);">排序：</span>
+ <select id="a4SortSelect" onchange="generateA4Sheets()" style="width:auto; padding:4px 8px; font-size:12px;">
+ <option value="loc">📍 依儲位（方便照藥櫃清點）</option>
+ <option value="name">🔤 依藥品名</option>
+ <option value="stock">📦 依庫存量（高→低）</option>
+ </select>
+ <select id="a4ScopeSelect" onchange="generateA4Sheets()" style="width:auto; padding:4px 8px; font-size:12px;">
+ <option value="all">全部品項</option>
+ <option value="active">僅顯示有儲位或有庫存</option>
+ </select>
+ </div>
+ <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+ <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
+ <input id="a4ShowLocChk" type="checkbox" checked onchange="generateA4Sheets()" style="width:15px; height:15px; accent-color:var(--primary);" />
+ <span>顯示儲位</span>
+ </label>
+ <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
+ <input id="a4ShowCheckChk" type="checkbox" checked onchange="generateA4Sheets()" style="width:15px; height:15px; accent-color:var(--primary);" />
+ <span>顯示「實盤」手寫格</span>
+ </label>
+ </div>
+ </div>
+
+ <div class="modal-body">
+ <div id="a4StatusText" style="font-size:12px; color:var(--primary); margin-bottom:8px;">正在產生 A4 圖檔...</div>
+
+ <div style="border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:12px; background:#fff;">
+ <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+ <div>
+ <strong style="font-size:14px; color:var(--primary-dark);">① 複方庫存清點單（單張 A4）</strong>
+ <span id="a4FuMeta" style="font-size:11px; color:var(--muted); margin-left:4px;"></span>
+ </div>
+ <button type="button" class="btn btn-sm" onclick="downloadA4Sheet('fu')">⬇️ 下載複方 A4 圖檔</button>
+ </div>
+ <img id="a4PreviewFu" alt="複方庫存清點單預覽" style="width:100%; height:auto; border:1px solid #cbd5e1; border-radius:8px; display:block; background:#fff;" />
+ </div>
+
+ <div style="border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:8px; background:#fff;">
+ <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+ <div>
+ <strong style="font-size:14px; color:var(--primary-dark);">② 單方庫存清點單（單張 A4）</strong>
+ <span id="a4DanMeta" style="font-size:11px; color:var(--muted); margin-left:4px;"></span>
+ </div>
+ <button type="button" class="btn btn-sm" onclick="downloadA4Sheet('dan')">⬇️ 下載單方 A4 圖檔</button>
+ </div>
+ <img id="a4PreviewDan" alt="單方庫存清點單預覽" style="width:100%; height:auto; border:1px solid #cbd5e1; border-radius:8px; display:block; background:#fff;" />
+ </div>
+
+ <p style="font-size:11px; color:var(--muted); margin:4px 0 0; line-height:1.5;">
+ 💡 圖檔規格為標準 A4 直式高解析度 PNG（2480×3508 px，300 DPI），黑白或彩色列印皆清晰。手機若無法一次下載兩張，可分別點下載按鈕，或直接長按上方預覽圖儲存影像。
+ </p>
+ </div>
+
+ <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+ <button type="button" class="btn" style="background:#7c3aed;" onclick="downloadBothA4Sheets()">⬇️ 一次下載兩張 A4 圖檔</button>
+ <button type="button" class="btn btn-outline" onclick="closeA4SheetModal()">完成關閉</button>
  </div>
  </div>
 </div>
@@ -3811,6 +3881,290 @@ function getDrugHalfYearTx(drugName, refIsoDate = '', txList = null) {
  inSummary: fmtList(inRecords),
  outSummary: fmtList(outRecords)
  };
+}
+
+// --- A4 INVENTORY CHECKLIST IMAGE GENERATOR (300 DPI PNG) ---
+let _a4DataUrls = { fu: '', dan: '' };
+
+function openA4SheetModal() {
+ if (!requireCsvPermission()) return;
+ document.getElementById('a4SheetModal').classList.add('open');
+ setTimeout(() => generateA4Sheets(), 40);
+}
+
+function closeA4SheetModal() {
+ document.getElementById('a4SheetModal').classList.remove('open');
+}
+
+function getA4DrugList(kind) {
+ const scope = document.getElementById('a4ScopeSelect')?.value || 'all';
+ const sortBy = document.getElementById('a4SortSelect')?.value || 'loc';
+ let list = (state.drugs || []).filter(d => {
+ if (!d || !d.name) return false;
+ const isFu = (d.type === '複');
+ if (kind === 'fu' && !isFu) return false;
+ if (kind === 'dan' && isFu) return false;
+ if (scope === 'active') {
+ const hasLoc = Boolean((d.location || '').trim());
+ const hasStock = (parseInt(d.stock) || 0) > 0;
+ if (!hasLoc && !hasStock) return false;
+ }
+ return true;
+ });
+
+ list.sort((a, b) => {
+ if (sortBy === 'name') {
+ return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
+ }
+ if (sortBy === 'stock') {
+ const diff = (parseInt(b.stock) || 0) - (parseInt(a.stock) || 0);
+ if (diff !== 0) return diff;
+ return (a.location || 'ZZZ999').localeCompare(b.location || 'ZZZ999');
+ }
+ const la = (a.location || '').trim();
+ const lb = (b.location || '').trim();
+ if (la && lb && la !== lb) return la.localeCompare(lb);
+ if (la && !lb) return -1;
+ if (!la && lb) return 1;
+ return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant');
+ });
+
+ return list;
+}
+
+function drawFittedText(ctx, text, x, y, maxW, baseFontPx, minFontPx, fontWeight, fontFamily, align) {
+ const str = String(text ?? '');
+ let size = baseFontPx;
+ ctx.textAlign = align || 'left';
+ ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+ while (size > minFontPx && ctx.measureText(str).width > maxW) {
+ size -= 1;
+ ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+ }
+ ctx.fillText(str, x, y, maxW);
+}
+
+function renderA4ChecklistCanvas(titleText, drugs, kind) {
+ // Standard A4 Portrait at 300 DPI (210mm x 297mm)
+ const W = 2480;
+ const H = 3508;
+ const canvas = document.createElement('canvas');
+ canvas.width = W;
+ canvas.height = H;
+ const ctx = canvas.getContext('2d');
+
+ const fontFamily = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif';
+ const showLoc = document.getElementById('a4ShowLocChk')?.checked !== false;
+ const showCheck = document.getElementById('a4ShowCheckChk')?.checked !== false;
+ const todayStr = getLocalIsoDate();
+ const totalBottles = drugs.reduce((s, d) => s + (parseInt(d.stock) || 0), 0);
+
+ // Pure white background
+ ctx.fillStyle = '#ffffff';
+ ctx.fillRect(0, 0, W, H);
+
+ const marginX = 64;
+ const marginTop = 58;
+ const marginBottom = 56;
+ const usableW = W - marginX * 2;
+
+ // Header bar
+ const headerH = 112;
+ ctx.fillStyle = '#0f172a';
+ ctx.textBaseline = 'middle';
+ ctx.textAlign = 'left';
+ ctx.font = `800 52px ${fontFamily}`;
+ ctx.fillText(titleText, marginX, marginTop + 34);
+
+ ctx.fillStyle = '#334155';
+ ctx.font = `600 28px ${fontFamily}`;
+ ctx.fillText(`製表日期：${todayStr}　｜　共 ${drugs.length} 品項　｜　總庫存：${totalBottles} 罐（不分廠牌合併計算）`, marginX, marginTop + 86);
+
+ ctx.textAlign = 'right';
+ ctx.fillStyle = '#475569';
+ ctx.font = `600 28px ${fontFamily}`;
+ ctx.fillText('盤點人：___________　日期：____/____', W - marginX, marginTop + 86);
+
+ // Divider under header
+ ctx.strokeStyle = '#0f172a';
+ ctx.lineWidth = 4;
+ ctx.beginPath();
+ ctx.moveTo(marginX, marginTop + headerH);
+ ctx.lineTo(W - marginX, marginTop + headerH);
+ ctx.stroke();
+
+ // Layout calculation: squeeze all items onto 1 A4 page
+ const tableTop = marginTop + headerH + 16;
+ const footerH = 42;
+ const tableH = H - tableTop - marginBottom - footerH;
+ const n = drugs.length;
+
+ let cols = (kind === 'fu') ? 4 : 5;
+ if (n <= 120) cols = 3;
+ else if (n <= 220) cols = 4;
+ else if (n <= 340) cols = 5;
+ else cols = 6;
+
+ const rowsPerCol = Math.max(1, Math.ceil(n / cols));
+ const colGap = cols >= 5 ? 16 : 20;
+ const colW = (usableW - colGap * (cols - 1)) / cols;
+
+ // Compute header row & data row height to guarantee 100% fit on 1 A4
+ const colHdrH = Math.min(48, Math.max(32, Math.floor(tableH / (rowsPerCol + 1.2))));
+ const rowH = (tableH - colHdrH) / rowsPerCol;
+ const baseFont = Math.max(16, Math.min(31, Math.floor(rowH * 0.56)));
+ const locFont = Math.max(14, Math.min(23, Math.floor(rowH * 0.43)));
+ const hdrFont = Math.max(16, Math.min(25, Math.floor(colHdrH * 0.54)));
+
+ // Sub-column widths inside each main column
+ const locW = showLoc ? Math.round(colW * 0.165) : 0;
+ const stockW = Math.round(colW * 0.155);
+ const checkW = showCheck ? Math.round(colW * 0.155) : 0;
+ const nameW = colW - locW - stockW - checkW;
+
+ for (let c = 0; c < cols; c++) {
+ const cx = marginX + c * (colW + colGap);
+ const startIdx = c * rowsPerCol;
+ if (startIdx >= n) break;
+ const endIdx = Math.min(n, startIdx + rowsPerCol);
+ const actualRows = endIdx - startIdx;
+ const blockH = colHdrH + actualRows * rowH;
+
+ // Column Header background
+ ctx.fillStyle = '#0f766e';
+ ctx.fillRect(cx, tableTop, colW, colHdrH);
+
+ // Header labels
+ ctx.fillStyle = '#ffffff';
+ ctx.textBaseline = 'middle';
+ const hdrY = tableTop + colHdrH / 2 + 1;
+ let offsetX = cx;
+ if (showLoc) {
+ drawFittedText(ctx, '儲位', offsetX + locW / 2, hdrY, locW - 6, hdrFont, 12, '700', fontFamily, 'center');
+ offsetX += locW;
+ }
+ drawFittedText(ctx, '藥品名稱', offsetX + 8, hdrY, nameW - 14, hdrFont, 12, '700', fontFamily, 'left');
+ offsetX += nameW;
+ drawFittedText(ctx, '庫存', offsetX + stockW / 2, hdrY, stockW - 6, hdrFont, 12, '700', fontFamily, 'center');
+ offsetX += stockW;
+ if (showCheck) {
+ drawFittedText(ctx, '實盤', offsetX + checkW / 2, hdrY, checkW - 6, hdrFont, 12, '700', fontFamily, 'center');
+ }
+
+ // Data rows
+ for (let r = 0; r < actualRows; r++) {
+ const d = drugs[startIdx + r];
+ const ry = tableTop + colHdrH + r * rowH;
+ const cy = ry + rowH / 2 + 1;
+ const stockNum = parseInt(d.stock) || 0;
+
+ // Zebra row fill
+ if (r % 2 === 1) {
+ ctx.fillStyle = '#f1f5f9';
+ ctx.fillRect(cx, ry, colW, rowH);
+ }
+
+ // Horizontal row border
+ ctx.strokeStyle = '#cbd5e1';
+ ctx.lineWidth = 1.2;
+ ctx.beginPath();
+ ctx.moveTo(cx, ry + rowH);
+ ctx.lineTo(cx + colW, ry + rowH);
+ ctx.stroke();
+
+ let rx = cx;
+ if (showLoc) {
+ ctx.fillStyle = '#475569';
+ drawFittedText(ctx, (d.location || '-').trim() || '-', rx + locW / 2, cy, locW - 6, locFont, 11, '600', fontFamily, 'center');
+ rx += locW;
+ }
+
+ // Drug name
+ ctx.fillStyle = '#0f172a';
+ drawFittedText(ctx, d.name, rx + 7, cy, nameW - 12, baseFont, 12, '700', fontFamily, 'left');
+ rx += nameW;
+
+ // Stock count
+ ctx.fillStyle = stockNum === 0 ? '#94a3b8' : '#0f172a';
+ drawFittedText(ctx, String(stockNum), rx + stockW - 10, cy, stockW - 14, baseFont, 13, '800', fontFamily, 'right');
+ rx += stockW;
+ }
+
+ // Vertical internal dividers
+ ctx.strokeStyle = '#cbd5e1';
+ ctx.lineWidth = 1.2;
+ const vOffsets = [];
+ let vx = cx;
+ if (showLoc) { vx += locW; vOffsets.push(vx); }
+ vx += nameW; vOffsets.push(vx);
+ if (showCheck) { vx += stockW; vOffsets.push(vx); }
+ vOffsets.forEach(xLine => {
+ ctx.beginPath();
+ ctx.moveTo(xLine, tableTop + colHdrH);
+ ctx.lineTo(xLine, tableTop + blockH);
+ ctx.stroke();
+ });
+
+ // Outer column box border
+ ctx.strokeStyle = '#334155';
+ ctx.lineWidth = 2;
+ ctx.strokeRect(cx, tableTop, colW, blockH);
+ }
+
+ // Footer
+ ctx.fillStyle = '#64748b';
+ ctx.font = `500 22px ${fontFamily}`;
+ ctx.textBaseline = 'middle';
+ ctx.textAlign = 'left';
+ ctx.fillText('※ 本清點單為系統總庫存量（不分廠牌）；實盤格供紙本盤點手寫核對使用。', marginX, H - marginBottom - 12);
+ ctx.textAlign = 'right';
+ ctx.fillText(`第 1 頁 / 共 1 頁（A4 單頁濃縮版）`, W - marginX, H - marginBottom - 12);
+
+ return { dataUrl: canvas.toDataURL('image/png'), count: drugs.length, totalBottles, cols, rowsPerCol };
+}
+
+function generateA4Sheets() {
+ const fuList = getA4DrugList('fu');
+ const danList = getA4DrugList('dan');
+ const fuRes = renderA4ChecklistCanvas('中藥庫存清點單 — 複方', fuList, 'fu');
+ const danRes = renderA4ChecklistCanvas('中藥庫存清點單 — 單方', danList, 'dan');
+
+ _a4DataUrls.fu = fuRes.dataUrl;
+ _a4DataUrls.dan = danRes.dataUrl;
+
+ const imgFu = document.getElementById('a4PreviewFu');
+ const imgDan = document.getElementById('a4PreviewDan');
+ if (imgFu) imgFu.src = fuRes.dataUrl;
+ if (imgDan) imgDan.src = danRes.dataUrl;
+
+ const fuMeta = document.getElementById('a4FuMeta');
+ const danMeta = document.getElementById('a4DanMeta');
+ if (fuMeta) fuMeta.textContent = `（${fuRes.count} 品項 · 總庫存 ${fuRes.totalBottles} 罐 · ${fuRes.cols} 欄排版）`;
+ if (danMeta) danMeta.textContent = `（${danRes.count} 品項 · 總庫存 ${danRes.totalBottles} 罐 · ${danRes.cols} 欄排版）`;
+
+ const st = document.getElementById('a4StatusText');
+ if (st) st.textContent = `✅ 已生成兩張單頁 A4 高解析度清點單（複方 ${fuRes.count} 項、單方 ${danRes.count} 項）`;
+}
+
+function downloadA4Sheet(kind) {
+ if (!requireCsvPermission()) return;
+ const url = _a4DataUrls[kind];
+ if (!url) { showToast('請先產生清點單圖檔'); return; }
+ const ymd = getLocalIsoDate().replace(/-/g, '');
+ const label = (kind === 'fu') ? '複方庫存清點單_A4' : '單方庫存清點單_A4';
+ const a = document.createElement('a');
+ a.href = url;
+ a.download = `${label}_${ymd}.png`;
+ document.body.appendChild(a);
+ a.click();
+ document.body.removeChild(a);
+ showToast(`⬇️ 已下載 ${label}_${ymd}.png`);
+}
+
+function downloadBothA4Sheets() {
+ if (!requireCsvPermission()) return;
+ downloadA4Sheet('fu');
+ setTimeout(() => downloadA4Sheet('dan'), 450);
 }
 
 function exportCSV() {
